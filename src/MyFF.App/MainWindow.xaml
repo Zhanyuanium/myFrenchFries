@@ -197,8 +197,7 @@
                                     <TextBlock Text="关闭时按温度自动控制风扇" Style="{StaticResource CardDescription}" />
                                 </StackPanel>
                                 <ToggleSwitch x:Name="FanAlwaysOnSwitch" Grid.Column="1" OnContent="" OffContent=""
-                                              MinWidth="0" IsEnabled="False"
-                                              ToolTipService.ToolTip="本机固件不支持从系统修改此设置" />
+                                              MinWidth="0" IsEnabled="False" Toggled="OnFanAlwaysOnToggled" />
                             </Grid>
                         </Border>
 
@@ -210,7 +209,7 @@
                                     <TextBlock Text="固件未上报当前值" Style="{StaticResource CardDescription}" />
                                 </StackPanel>
                                 <ComboBox x:Name="BacklightTimeoutBox" Grid.Column="1" MinWidth="104" PlaceholderText="未上报"
-                                          IsEnabled="False" ToolTipService.ToolTip="本机固件不支持从系统修改此设置" />
+                                          IsEnabled="False" SelectionChanged="OnBacklightTimeoutChanged" />
                             </Grid>
                         </Border>
                     </StackPanel>

@@ -20,6 +20,8 @@ public sealed partial class MainWindow : Window
     private readonly Dictionary<PerfMode, (Button Btn, TextBlock Title)> _modeTiles = new();
     private PerfMode? _currentMode;
     private bool _suppressEvents;
+    private bool _setupPasswordRequired;
+    private string? _biosPassword;
 
     public MainWindow()
     {
@@ -38,6 +40,9 @@ public sealed partial class MainWindow : Window
             AppWindow.SetIcon(iconPath);
 
         VersionText.Text = "myFF 0.2.0";
+        foreach (var (label, _) in BrokerReply.BacklightTimeouts)
+            BacklightTimeoutBox.Items.Add(new ComboBoxItem { Content = label });
+
         _ = LoadAllAsync();
     }
 
@@ -142,7 +147,17 @@ public sealed partial class MainWindow : Window
         BrokerBar.IsOpen = !snap.Ok;
         BuildModeGrid(snap);
 
+        _setupPasswordRequired = snap.SetupPasswordSet;
+
         FanAlwaysOnSwitch.IsOn = snap.FanAlwaysOn == true;
+        FanAlwaysOnSwitch.IsEnabled = snap.Ok && snap.FanWritable;
+        if (!FanAlwaysOnSwitch.IsEnabled)
+            ToolTipService.SetToolTip(FanAlwaysOnSwitch, "本机固件不支持修改此设置");
+
+        BacklightTimeoutBox.IsEnabled = snap.Ok && snap.BacklightWritable;
+        if (!BacklightTimeoutBox.IsEnabled)
+            ToolTipService.SetToolTip(BacklightTimeoutBox, "本机固件不支持修改此设置");
+
         StartupSwitch.IsEnabled = snap.Ok && snap.StartupEnabled.HasValue;
         StartupSwitch.IsOn = snap.StartupEnabled == true;
         if (!StartupSwitch.IsEnabled)
@@ -279,6 +294,99 @@ public sealed partial class MainWindow : Window
         StartupSwitch.IsOn = !target;
         _suppressEvents = false;
         ShowError("开机启动设置失败", $"更新计划任务失败，返回码 {res.ReturnCode}。");
+    }
+
+    private async void OnFanAlwaysOnToggled(object sender, RoutedEventArgs e)
+    {
+        if (_suppressEvents) return;
+        var target = FanAlwaysOnSwitch.IsOn;
+        var pw = await EnsureBiosPasswordAsync();
+        if (pw is null)
+        {
+            _suppressEvents = true;
+            FanAlwaysOnSwitch.IsOn = !target;
+            _suppressEvents = false;
+            return;
+        }
+
+        var res = await Task.Run(() => BrokerClient.SetFanAlwaysOn(target, pw));
+        if (res.Ok) { ErrorBar.IsOpen = false; return; }
+
+        HandleBiosWriteError("风扇常转", res.ReturnCode);
+        _suppressEvents = true;
+        FanAlwaysOnSwitch.IsOn = !target;
+        _suppressEvents = false;
+    }
+
+    private async void OnBacklightTimeoutChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressEvents || BacklightTimeoutBox.SelectedIndex < 0) return;
+        var idx = (byte)BacklightTimeoutBox.SelectedIndex;
+        var pw = await EnsureBiosPasswordAsync();
+        if (pw is null)
+        {
+            _suppressEvents = true;
+            BacklightTimeoutBox.SelectedIndex = -1;
+            _suppressEvents = false;
+            return;
+        }
+
+        var res = await Task.Run(() => BrokerClient.SetBacklightTimeout(idx, pw));
+        if (res.Ok) { ErrorBar.IsOpen = false; return; }
+
+        HandleBiosWriteError("键盘背光超时", res.ReturnCode);
+        _suppressEvents = true;
+        BacklightTimeoutBox.SelectedIndex = -1;
+        _suppressEvents = false;
+    }
+
+    /// <summary>
+    /// Never attempts a blind empty-password call when Setup Password is set (3 failures lock WMI until reboot).
+    /// Returns null if the user cancelled the prompt; returns "" when no password is required.
+    /// </summary>
+    private async Task<string?> EnsureBiosPasswordAsync()
+    {
+        if (!_setupPasswordRequired) return string.Empty;
+        if (!string.IsNullOrEmpty(_biosPassword)) return _biosPassword;
+
+        var box = new PasswordBox { PlaceholderText = "BIOS Setup 密码", PasswordRevealMode = PasswordRevealMode.Peek };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = "需要 BIOS Setup 密码",
+            Content = new StackPanel
+            {
+                Spacing = 8,
+                Children =
+                {
+                    new TextBlock { Text = "修改此项需要 BIOS 管理员密码。密码仅保留在本次运行内存中，不写入磁盘。", TextWrapping = TextWrapping.Wrap },
+                    box,
+                },
+            },
+            PrimaryButtonText = "确定",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+
+        var result = await dialog.ShowAsync();
+        if (result != ContentDialogResult.Primary || box.Password.Length == 0)
+            return null;
+
+        _biosPassword = box.Password;
+        return _biosPassword;
+    }
+
+    private void HandleBiosWriteError(string setting, uint rc)
+    {
+        if (rc == 6)
+        {
+            _biosPassword = null;
+            ShowError("固件拒绝写入", $"「{setting}」写入失败（返回码 6）：密码错误或已触发 3 次失败锁定，请核对密码或在重启后再试。");
+        }
+        else
+        {
+            ShowError("固件拒绝写入", $"「{setting}」写入失败，返回码 {rc}。");
+        }
     }
 
     private void OnDocsClicked(object sender, RoutedEventArgs e)

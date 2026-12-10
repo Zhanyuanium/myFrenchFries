@@ -20,10 +20,11 @@ internal sealed unsafe class NativeBrokerHost : IDisposable
     private static readonly byte[] Sign = "SECU"u8.ToArray();
 
     private void* _wmi, _hpBios;
-    private string? _intmPath;
+    private string? _intmPath, _settingIfacePath;
     private byte? _mask;
     private bool? _fanCached;
-    private bool _fanQueried;
+    private BrokerFlags _flags;
+    private bool _biosMetaLoaded;
 
     public static NativeBrokerHost? TryCreate()
     {
@@ -55,21 +56,77 @@ internal sealed unsafe class NativeBrokerHost : IDisposable
         return (ok, rc);
     }
 
-    public bool? ReadFanAlwaysOn()
+    public (bool? FanAlwaysOn, BrokerFlags Flags) ReadBiosSettingsMeta()
     {
-        if (_fanQueried) return _fanCached;
-        _fanQueried = true;
-        if (_hpBios is null) return null;
+        if (_biosMetaLoaded) return (_fanCached, _flags);
+        _biosMetaLoaded = true;
+        if (_hpBios is null) return (null, BrokerFlags.None);
 
-        var val = QueryProp(_hpBios, "SELECT * FROM HP_BIOSSetting WHERE Name='Fan Always On'", "CurrentValue")
-               ?? QueryProp(_hpBios, "SELECT * FROM HP_BIOSSetting WHERE Name='Fan Always On'", "Value");
-        if (val is null) return null;
+        var flags = BrokerFlags.None;
+        if (QueryUInt(_hpBios, "SELECT * FROM HP_BIOSPassword WHERE Name='Setup Password'", "IsSet", 0) == 1)
+            flags |= BrokerFlags.SetupPasswordSet;
 
-        if (val.Contains("*Enable", StringComparison.OrdinalIgnoreCase) || string.Equals(val, "Enable", StringComparison.OrdinalIgnoreCase))
-            _fanCached = true;
-        else if (val.Contains("*Disable", StringComparison.OrdinalIgnoreCase) || string.Equals(val, "Disable", StringComparison.OrdinalIgnoreCase))
-            _fanCached = false;
-        return _fanCached;
+        var fanVal = QueryProp(_hpBios, "SELECT * FROM HP_BIOSSetting WHERE Name='Fan Always On'", "CurrentValue")
+                  ?? QueryProp(_hpBios, "SELECT * FROM HP_BIOSSetting WHERE Name='Fan Always On'", "Value");
+        if (fanVal is not null)
+        {
+            if (fanVal.Contains("*Enable", StringComparison.OrdinalIgnoreCase) || string.Equals(fanVal, "Enable", StringComparison.OrdinalIgnoreCase))
+                _fanCached = true;
+            else if (fanVal.Contains("*Disable", StringComparison.OrdinalIgnoreCase) || string.Equals(fanVal, "Disable", StringComparison.OrdinalIgnoreCase))
+                _fanCached = false;
+        }
+
+        if (QueryUInt(_hpBios, "SELECT * FROM HP_BIOSSetting WHERE Name='Fan Always On'", "IsReadOnly", 1) == 0)
+            flags |= BrokerFlags.FanWritable;
+        if (QueryUInt(_hpBios, "SELECT * FROM HP_BIOSSetting WHERE Name='Keyboard Backlight Timeout'", "IsReadOnly", 1) == 0)
+            flags |= BrokerFlags.BacklightWritable;
+
+        _flags = flags;
+        return (_fanCached, _flags);
+    }
+
+    /// <summary>
+    /// Single-shot HPBIOS_BIOSSettingInterface.SetBIOSSetting call. Never retries on error
+    /// (3 failed password attempts lock WMI auth until power cycle).
+    /// </summary>
+    public (bool Ok, uint Rc) SetBiosSetting(string name, string value, string password)
+    {
+        if (_hpBios is null) return (false, BrokerReply.TransportError);
+
+        _settingIfacePath ??= QueryProp(_hpBios, "SELECT __RELPATH FROM HPBIOS_BIOSSettingInterface", "__RELPATH");
+        if (string.IsNullOrEmpty(_settingIfacePath)) return (false, BrokerReply.TransportError);
+
+        void* cls = null, sig = null, inP = null, outP = null;
+        try
+        {
+            if (GetObj(_hpBios, "HPBIOS_BIOSSettingInterface", &cls) < 0 || cls is null) return (false, BrokerReply.TransportError);
+            fixed (char* pm = "SetBIOSSetting")
+                if (((delegate* unmanaged[Stdcall]<void*, char*, int, void**, void**, int>)VT(cls)[19])(cls, pm, 0, &sig, null) < 0 || sig is null)
+                    return (false, BrokerReply.TransportError);
+            if (Spawn(sig, &inP) < 0 || inP is null) return (false, BrokerReply.TransportError);
+
+            // HP requires "<utf-16/>" prefix even when no password is set (per HPCMSL).
+            PutBstr(inP, "Name", name);
+            PutBstr(inP, "Value", value);
+            PutBstr(inP, "Password", "<utf-16/>" + password);
+
+            var bp = SysAllocString(_settingIfacePath);
+            var bm = SysAllocString("SetBIOSSetting");
+            int hr;
+            try { hr = ((delegate* unmanaged[Stdcall]<void*, IntPtr, IntPtr, int, void*, void*, void**, void**, int>)VT(_hpBios)[24])(_hpBios, bp, bm, 0, null, inP, &outP, null); }
+            finally { SysFreeString(bm); SysFreeString(bp); }
+            if (hr < 0 || outP is null) return (false, BrokerReply.TransportError);
+
+            var vRc = Get(outP, "Return");
+            uint rc = vRc.Vt is 3 or 19 or 17 or 2 or 18 ? vRc.U : BrokerReply.TransportError;
+            VariantClear(&vRc);
+
+            if (rc == 0 && string.Equals(name, "Fan Always On", StringComparison.Ordinal))
+                _fanCached = string.Equals(value, "Enable", StringComparison.OrdinalIgnoreCase);
+
+            return (rc == 0, rc);
+        }
+        finally { Rel(outP); Rel(inP); Rel(sig); Rel(cls); }
     }
 
     public static bool? GetStartupEnabled()
@@ -161,19 +218,28 @@ internal sealed unsafe class NativeBrokerHost : IDisposable
 
     private static string? QueryProp(void* svc, string wql, string prop)
     {
+        var v = QueryVar(svc, wql, prop);
+        try { return v.Vt == 8 && v.P != IntPtr.Zero ? Marshal.PtrToStringBSTR(v.P) : null; }
+        finally { VariantClear(&v); }
+    }
+
+    private static uint QueryUInt(void* svc, string wql, string prop, uint fallback)
+    {
+        var v = QueryVar(svc, wql, prop);
+        try { return v.Vt is 3 or 19 or 17 or 2 or 18 ? v.U : v.Vt == 11 ? (v.S != 0 ? 1u : 0u) : fallback; }
+        finally { VariantClear(&v); }
+    }
+
+    private static Var QueryVar(void* svc, string wql, string prop)
+    {
         var bl = SysAllocString("WQL"); var bq = SysAllocString(wql);
         void* en = null;
         try
         {
-            if (((delegate* unmanaged[Stdcall]<void*, IntPtr, IntPtr, int, void*, void**, int>)VT(svc)[20])(svc, bl, bq, 0x30, null, &en) < 0 || en is null) return null;
+            if (((delegate* unmanaged[Stdcall]<void*, IntPtr, IntPtr, int, void*, void**, int>)VT(svc)[20])(svc, bl, bq, 0x30, null, &en) < 0 || en is null) return default;
             void* obj = null; uint ret = 0;
-            if (((delegate* unmanaged[Stdcall]<void*, int, uint, void**, uint*, int>)VT(en)[4])(en, -1, 1, &obj, &ret) < 0 || ret == 0 || obj is null) return null;
-            try
-            {
-                var v = Get(obj, prop);
-                try { return v.Vt == 8 && v.P != IntPtr.Zero ? Marshal.PtrToStringBSTR(v.P) : null; }
-                finally { VariantClear(&v); }
-            }
+            if (((delegate* unmanaged[Stdcall]<void*, int, uint, void**, uint*, int>)VT(en)[4])(en, -1, 1, &obj, &ret) < 0 || ret == 0 || obj is null) return default;
+            try { return Get(obj, prop); }
             finally { Rel(obj); }
         }
         finally { Rel(en); SysFreeString(bq); SysFreeString(bl); }
@@ -201,6 +267,7 @@ internal sealed unsafe class NativeBrokerHost : IDisposable
     private static int GetObj(void* svc, string p, void** o) { var b = SysAllocString(p); try { return ((delegate* unmanaged[Stdcall]<void*, IntPtr, int, void*, void**, void**, int>)VT(svc)[6])(svc, b, 0, null, o, null); } finally { SysFreeString(b); } }
     private static int Spawn(void* c, void** i) => ((delegate* unmanaged[Stdcall]<void*, int, void**, int>)VT(c)[15])(c, 0, i);
     private static void Put(void* o, string n, Var v) { fixed (char* p = n) ((delegate* unmanaged[Stdcall]<void*, char*, int, Var*, int, int>)VT(o)[5])(o, p, 0, &v, 0); }
+    private static void PutBstr(void* o, string n, string s) { var b = SysAllocString(s); try { Put(o, n, new Var { Vt = 8, P = b }); } finally { SysFreeString(b); } }
     private static Var Get(void* o, string n) { Var v = default; fixed (char* p = n) ((delegate* unmanaged[Stdcall]<void*, char*, int, Var*, int*, int*, int>)VT(o)[4])(o, p, 0, &v, null, null); return v; }
     private static void PutBytes(void* o, string n, byte[] b)
     {
