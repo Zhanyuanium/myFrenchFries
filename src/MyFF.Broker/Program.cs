@@ -1,201 +1,66 @@
-using System.IO.Pipes;
-using System.Text.Json;
+using System.Runtime.InteropServices;
 using MyFF.Core;
 
 namespace MyFF.Broker;
 
-/// <summary>
-/// The privileged half of myFF: serves a fixed command set over a named pipe.
-/// Started at logon by a scheduled task with highest privileges, no window, no tray.
-/// See docs/architecture.md.
-/// </summary>
 internal static class Program
 {
-    private static readonly string LogDirectory =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "myFF");
-
-    private static IFirmwareGateway? _gateway;
+    private static NativeBrokerHost? _host;
 
     private static int Main()
     {
-        try
-        {
-            Directory.CreateDirectory(LogDirectory);
-            Directory.CreateDirectory(LogDirectory); // idempotent, keeps the intent obvious
-        }
-        catch
-        {
-            // A missing log directory must not stop the service.
-        }
+        CoInitializeEx(0, 0);
+        CoInitializeSecurity(0, -1, 0, 0, 0, 3, 0, 0, 0);
 
-        Log($"broker start, pid={Environment.ProcessId}, user={Environment.UserDomainName}\\{Environment.UserName}");
-
+        byte[] req = new byte[BrokerReply.RequestBytes], rep = new byte[BrokerReply.ReplyBytes];
         while (true)
         {
             try
             {
-                using var server = PrivilegedPipe.Create(BrokerJson.PipeName);
-
-                server.WaitForConnection();
-                Handle(server);
+                using var pipe = NativeBrokerHost.CreatePipe(BrokerReply.PipeName);
+                pipe.WaitForConnection();
+                if (pipe.Read(req, 0, req.Length) == req.Length)
+                {
+                    Dispatch((BrokerOp)req[0], req[1]).WriteTo(rep);
+                    pipe.Write(rep);
+                    pipe.Flush();
+                }
             }
-            catch (Exception ex)
+            catch
             {
-                Log("loop: " + ex);
-                Thread.Sleep(500);
+                _host?.Dispose();
+                _host = null;
+                Thread.Sleep(250);
             }
         }
     }
 
-    private static void Handle(Stream stream)
+    private static BrokerReply Dispatch(BrokerOp op, byte arg)
     {
-        byte[]? payload;
-        try
+        var host = _host ??= NativeBrokerHost.TryCreate();
+        return op switch
         {
-            payload = BrokerFraming.ReadFrame(stream);
-        }
-        catch (Exception ex)
-        {
-            Log("read: " + ex.Message);
-            return;
-        }
-
-        if (payload is null)
-            return;
-
-        BrokerRequest? request;
-        try
-        {
-            request = JsonSerializer.Deserialize<BrokerRequest>(payload, BrokerJson.Options);
-        }
-        catch (JsonException ex)
-        {
-            WriteResponse(stream, BrokerResponse.Failure("bad request: " + ex.Message));
-            return;
-        }
-
-        if (request is null)
-        {
-            WriteResponse(stream, BrokerResponse.Failure("empty request"));
-            return;
-        }
-
-        var response = Dispatch(request);
-        WriteResponse(stream, response);
+            BrokerOp.Snapshot when host is not null => Snapshot(host),
+            BrokerOp.SetMode when host is not null && PerfModes.IsDefined(arg) => SetMode(host, (PerfMode)arg),
+            BrokerOp.SetStartup => NativeBrokerHost.SetStartupEnabled(arg != 0)
+                ? new BrokerReply(true, 0, null, 0, null, arg != 0)
+                : BrokerReply.Fail(1),
+            _ => BrokerReply.Fail(),
+        };
     }
 
-    private static BrokerResponse Dispatch(BrokerRequest request)
+    private static BrokerReply Snapshot(NativeBrokerHost h)
     {
-        var gateway = _gateway ??= DirectFirmwareGateway.TryCreate()!;
-        if (gateway is null)
-        {
-            _gateway = null;
-            return BrokerResponse.Failure("firmware channel unavailable");
-        }
-
-        try
-        {
-            switch (request.Command)
-            {
-                case BrokerCommands.Ping:
-                    return new BrokerResponse(true);
-
-                case BrokerCommands.GetMode:
-                {
-                    var result = gateway.ReadMode();
-                    return result.Ok
-                        ? new BrokerResponse(true, Mode: (int)result.Value!)
-                        : BrokerResponse.Failure(result.Error ?? "read mode failed", result.ReturnCode);
-                }
-
-                case BrokerCommands.GetSupportedModes:
-                {
-                    var result = gateway.ReadSupportedModes();
-                    return result.Ok
-                        ? new BrokerResponse(true, SupportedModes: result.Value!.Select(m => (int)m).ToArray())
-                        : BrokerResponse.Failure(result.Error ?? "read supported modes failed", result.ReturnCode);
-                }
-
-                case BrokerCommands.SetMode:
-                {
-                    if (request.Mode is not { } raw || !PerfModes.IsDefined(raw))
-                        return BrokerResponse.Failure("invalid mode");
-
-                    var result = gateway.SetMode((PerfMode)raw);
-                    return result.Ok
-                        ? new BrokerResponse(true)
-                        : BrokerResponse.Failure(result.Error ?? "set mode failed", result.ReturnCode);
-                }
-
-                case BrokerCommands.GetSettings:
-                {
-                    var settings = gateway.GetSettings()
-                        .Select(s => new BrokerSettingDto(s.Name, s.CurrentValue, s.PossibleValues, s.IsReadOnly))
-                        .ToArray();
-                    return new BrokerResponse(true, Settings: settings);
-                }
-
-                case BrokerCommands.SetSetting:
-                {
-                    if (string.IsNullOrWhiteSpace(request.Name) || request.Value is null)
-                        return BrokerResponse.Failure("missing name or value");
-
-                    var result = gateway.SetSetting(request.Name, request.Value, request.Password);
-                    return result.Ok
-                        ? new BrokerResponse(true)
-                        : BrokerResponse.Failure(result.Error ?? "set setting failed", result.ReturnCode);
-                }
-
-                case BrokerCommands.GetStartup:
-                    return new BrokerResponse(true, StartupEnabled: gateway.GetStartupEnabled());
-
-                case BrokerCommands.SetStartup:
-                {
-                    if (request.Enabled is not { } enabled)
-                        return BrokerResponse.Failure("missing enabled");
-
-                    var result = gateway.SetStartupEnabled(enabled);
-                    return result.Ok
-                        ? new BrokerResponse(true, StartupEnabled: enabled)
-                        : BrokerResponse.Failure(result.Error ?? "set startup failed", result.ReturnCode);
-                }
-
-                default:
-                    return BrokerResponse.Failure("unknown command");
-            }
-        }
-        catch (Exception ex)
-        {
-            Log($"{request.Command}: {ex}");
-            _gateway = null;
-            return BrokerResponse.Failure(ex.Message);
-        }
+        var (ok, rc, mode) = h.ReadMode();
+        return new(ok, rc, mode, h.ReadSupportedMask(), h.ReadFanAlwaysOn(), NativeBrokerHost.GetStartupEnabled());
     }
 
-    private static void WriteResponse(Stream stream, BrokerResponse response)
+    private static BrokerReply SetMode(NativeBrokerHost h, PerfMode mode)
     {
-        try
-        {
-            var payload = JsonSerializer.SerializeToUtf8Bytes(response, BrokerJson.Options);
-            BrokerFraming.WriteFrame(stream, payload);
-        }
-        catch (Exception ex)
-        {
-            Log("write: " + ex.Message);
-        }
+        var (ok, rc) = h.SetMode(mode);
+        return new(ok, rc, ok ? mode : null, 0, null, null);
     }
 
-    private static void Log(string message)
-    {
-        try
-        {
-            File.AppendAllText(
-                Path.Combine(LogDirectory, "broker.log"),
-                $"[{DateTime.Now:O}] {message}{Environment.NewLine}");
-        }
-        catch
-        {
-            // Logging is best effort; never fail the request because of it.
-        }
-    }
+    [DllImport("ole32.dll")] private static extern int CoInitializeEx(IntPtr r, uint coInit);
+    [DllImport("ole32.dll")] private static extern int CoInitializeSecurity(IntPtr sd, int c, IntPtr a, IntPtr r1, uint al, uint il, IntPtr list, uint cap, IntPtr r3);
 }

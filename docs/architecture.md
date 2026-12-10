@@ -23,18 +23,23 @@ small: a pipe, a command whitelist, no UI, no network.
 
 ## Rules
 
-- The UI is always unelevated. It never calls WMI directly.
-- The broker accepts only a fixed command set (`getState`, `getSupportedModes`, `setMode`,
-  `getFirmwareSetting`, `setFirmwareSetting`, `getDeviceInfo`). No generic "run this WMI query".
+- The UI is always unelevated and has **zero WMI (`System.Management`) dependency**. Device identity
+  comes from the registry, `GlobalMemoryStatusEx`, and raw SMBIOS (`GetSystemFirmwareTable('RSMB')`);
+  battery facts come from `SetupDi` + `IOCTL_BATTERY_*`; touchpad edge gestures use direct
+  `DeviceIoControl` on `\\.\ETDPTP` / `\\.\SYNTP`.
+- The broker is a **NativeAOT** executable (`~1.4 MB`, ~6 MB private RAM) using direct COM vtable
+  calls (`IWbemLocator` + `ITaskService`), zero `System.Management`, zero JSON.
+- Fixed 3-op binary protocol over `\\.\pipe\myff.broker`: 2-byte request (`[op, arg]`), 10-byte
+  fixed reply (`[ok, rc(4B), mode, supportedMask, fanAlwaysOn, startupEnabled, reserved]`).
+  `Snapshot` returns all startup state in a single pipe round-trip.
 - Pipe ACL: owner = the interactive user SID, deny everyone else. SYSTEM alone is not enough —
   another admin process must not be able to pretend to be the UI.
 - **Integrity label matters more than the DACL here.** A pipe created by an elevated process inherits
   a High mandatory label, so a medium-integrity UI gets `Access denied` at connect, before any ACL is
   consulted. The broker therefore creates the pipe with an explicit descriptor: DACL = SYSTEM +
   Administrators + the owning user, SACL = `ML;;NW;;ME` (object relabelled Medium). See
-  `PrivilegedPipe.cs`.
-- One request per connection, correlation id, timeout 5 s, at most 4 concurrent.
-- Broker restart: the UI reconnects with backoff and shows a banner instead of silently degrading.
+  `NativeBrokerHost.cs`.
+- One request per connection, 1.5 s client timeout.
 
 ## Startup
 

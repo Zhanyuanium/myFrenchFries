@@ -1,100 +1,79 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Buffers.Binary;
+using System.IO.Pipes;
 
 namespace MyFF.Core;
 
-/// <summary>Requests the broker accepts. Fixed set on purpose: no generic "run this WMI query".</summary>
-public static class BrokerCommands
+public enum BrokerOp : byte
 {
-    public const string Ping = "ping";
-    public const string GetMode = "getMode";
-    public const string GetSupportedModes = "getSupportedModes";
-    public const string SetMode = "setMode";
-    public const string GetSettings = "getSettings";
-    public const string SetSetting = "setSetting";
-    public const string GetStartup = "getStartup";
-    public const string SetStartup = "setStartup";
+    Snapshot = 1,
+    SetMode = 2,
+    SetStartup = 3,
 }
 
-public sealed record BrokerRequest(
-    [property: JsonPropertyName("command")] string Command,
-    [property: JsonPropertyName("mode")] int? Mode = null,
-    [property: JsonPropertyName("name")] string? Name = null,
-    [property: JsonPropertyName("value")] string? Value = null,
-    [property: JsonPropertyName("password")] string? Password = null,
-    [property: JsonPropertyName("enabled")] bool? Enabled = null);
-
-public sealed record BrokerSettingDto(
-    [property: JsonPropertyName("name")] string Name,
-    [property: JsonPropertyName("current")] string? CurrentValue,
-    [property: JsonPropertyName("possible")] string[] PossibleValues,
-    [property: JsonPropertyName("readOnly")] bool IsReadOnly);
-
-public sealed record BrokerResponse(
-    [property: JsonPropertyName("ok")] bool Ok,
-    [property: JsonPropertyName("returnCode")] uint ReturnCode = 0,
-    [property: JsonPropertyName("error")] string? Error = null,
-    [property: JsonPropertyName("mode")] int? Mode = null,
-    [property: JsonPropertyName("supportedModes")] int[]? SupportedModes = null,
-    [property: JsonPropertyName("settings")] BrokerSettingDto[]? Settings = null,
-    [property: JsonPropertyName("startupEnabled")] bool? StartupEnabled = null)
+/// <summary>
+/// Fixed 10-byte binary response from MyFF.Broker:
+/// [0] ok (0/1), [1..4] rc (uint32 LE), [5] mode (0xFF=unknown), [6] supportedMask,
+/// [7] fanAlwaysOn (0/1/0xFF), [8] startupEnabled (0/1/0xFF), [9] reserved.
+/// </summary>
+public readonly record struct BrokerReply(
+    bool Ok,
+    uint ReturnCode,
+    PerfMode? Mode,
+    byte SupportedMask,
+    bool? FanAlwaysOn,
+    bool? StartupEnabled)
 {
-    public static BrokerResponse Failure(string error, uint rc = RoundTripError) =>
-        new(false, rc, error);
-
-    /// <summary>Not a firmware code: the call never reached the firmware.</summary>
-    public const uint RoundTripError = uint.MaxValue;
-}
-
-public static class BrokerJson
-{
-    public static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    };
-
     public const string PipeName = "myff.broker";
-    public const int MaxFrameBytes = 1 << 20;
+    public const int RequestBytes = 2;
+    public const int ReplyBytes = 10;
+    public const uint TransportError = uint.MaxValue;
+
+    public static BrokerReply Fail(uint rc = TransportError) => new(false, rc, null, 0, null, null);
+
+    public void WriteTo(Span<byte> buf)
+    {
+        buf[0] = Ok ? (byte)1 : (byte)0;
+        BinaryPrimitives.WriteUInt32LittleEndian(buf[1..5], ReturnCode);
+        buf[5] = Mode is { } m ? (byte)m : (byte)0xFF;
+        buf[6] = SupportedMask;
+        buf[7] = FanAlwaysOn is { } f ? (f ? (byte)1 : (byte)0) : (byte)0xFF;
+        buf[8] = StartupEnabled is { } s ? (s ? (byte)1 : (byte)0) : (byte)0xFF;
+        buf[9] = 0;
+    }
+
+    public static BrokerReply ReadFrom(ReadOnlySpan<byte> buf) => new(
+        Ok: buf[0] != 0,
+        ReturnCode: BinaryPrimitives.ReadUInt32LittleEndian(buf[1..5]),
+        Mode: PerfModes.IsDefined(buf[5]) ? (PerfMode)buf[5] : null,
+        SupportedMask: buf[6],
+        FanAlwaysOn: buf[7] <= 1 ? buf[7] == 1 : null,
+        StartupEnabled: buf[8] <= 1 ? buf[8] == 1 : null);
 }
 
-/// <summary>Length-prefixed UTF-8 JSON frames. One request per pipe connection.</summary>
-public static class BrokerFraming
+public static class BrokerClient
 {
-    public static void WriteFrame(Stream stream, byte[] payload)
+    public static BrokerReply GetSnapshot() => Call(BrokerOp.Snapshot, 0);
+    public static BrokerReply SetMode(PerfMode mode) => Call(BrokerOp.SetMode, (byte)mode);
+    public static BrokerReply SetStartup(bool enabled) => Call(BrokerOp.SetStartup, enabled ? (byte)1 : (byte)0);
+
+    private static BrokerReply Call(BrokerOp op, byte arg)
     {
-        Span<byte> header = stackalloc byte[4];
-        BitConverter.TryWriteBytes(header, payload.Length);
-        stream.Write(header);
-        stream.Write(payload);
-        stream.Flush();
-    }
-
-    public static byte[]? ReadFrame(Stream stream)
-    {
-        var header = new byte[4];
-        if (!ReadExactly(stream, header, 4))
-            return null;
-
-        var length = BitConverter.ToInt32(header);
-        if (length <= 0 || length > BrokerJson.MaxFrameBytes)
-            return null;
-
-        var payload = new byte[length];
-        return ReadExactly(stream, payload, length) ? payload : null;
-    }
-
-    private static bool ReadExactly(Stream stream, byte[] buffer, int count)
-    {
-        var read = 0;
-        while (read < count)
+        try
         {
-            var n = stream.Read(buffer, read, count - read);
-            if (n <= 0)
-                return false;
-            read += n;
-        }
+            using var pipe = new NamedPipeClientStream(".", BrokerReply.PipeName, PipeDirection.InOut, PipeOptions.None);
+            pipe.Connect(1500);
 
-        return true;
+            Span<byte> req = [(byte)op, arg];
+            pipe.Write(req);
+            pipe.Flush();
+
+            Span<byte> rep = stackalloc byte[BrokerReply.ReplyBytes];
+            pipe.ReadExactly(rep);
+            return BrokerReply.ReadFrom(rep);
+        }
+        catch
+        {
+            return BrokerReply.Fail();
+        }
     }
 }

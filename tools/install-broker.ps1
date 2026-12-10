@@ -38,7 +38,8 @@ if ($Uninstall) {
 
 if (-not $BrokerPath) {
     $repo = Split-Path -Parent $PSScriptRoot
-    $BrokerPath = Join-Path $repo 'src\MyFF.Broker\bin\Release\net11.0-windows\MyFF.Broker.exe'
+    $aotPath = Join-Path $repo 'src\MyFF.Broker\bin\Release\net11.0-windows\win-x64\publish\MyFF.Broker.exe'
+    $BrokerPath = if (Test-Path -LiteralPath $aotPath) { $aotPath } else { Join-Path $repo 'src\MyFF.Broker\bin\Release\net11.0-windows\MyFF.Broker.exe' }
 }
 
 if (-not (Test-Path -LiteralPath $BrokerPath)) {

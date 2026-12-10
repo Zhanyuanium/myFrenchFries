@@ -1,0 +1,246 @@
+using System.ComponentModel;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using Microsoft.Win32.SafeHandles;
+using MyFF.Core;
+
+namespace MyFF.Broker;
+
+/// <summary>
+/// NativeAOT-safe COM helpers: WMI (root\WMI:hpqBIntM &amp; root\HP\InstrumentedBIOS),
+/// Task Scheduler 2.0 (ITaskService), and Medium-IL named pipe creation.
+/// </summary>
+internal sealed unsafe class NativeBrokerHost : IDisposable
+{
+    private static readonly Guid ClsidWbem = new("4590F811-1D3A-11D0-891F-00AA004B2E24");
+    private static readonly Guid IidWbem = new("DC12A687-737F-11CF-884D-00AA004B2E24");
+    private static readonly Guid ClsidTask = new("0F87369F-A4E5-4CFC-BD3E-73E6154572DD");
+    private static readonly Guid IidTask = new("2FABA4C7-4DA9-4013-9697-20CC3FD40F85");
+    private static readonly byte[] Sign = "SECU"u8.ToArray();
+
+    private void* _wmi, _hpBios;
+    private string? _intmPath;
+    private byte? _mask;
+    private bool? _fanCached;
+    private bool _fanQueried;
+
+    public static NativeBrokerHost? TryCreate()
+    {
+        var h = new NativeBrokerHost { _wmi = ConnectWmi(@"ROOT\WMI"), _hpBios = ConnectWmi(@"ROOT\HP\InstrumentedBIOS") };
+        if (h._wmi is null || string.IsNullOrEmpty(h._intmPath = QueryProp(h._wmi, "SELECT __RELPATH FROM hpqBIntM", "__RELPATH")))
+        {
+            h.Dispose();
+            return null;
+        }
+        return h;
+    }
+
+    public (bool Ok, uint Rc, PerfMode? Mode) ReadMode()
+    {
+        var (ok, rc, d) = ExecBios(1, 76, null, "hpqBIOSInt128");
+        return ok && d is { Length: >= 1 } && PerfModes.IsDefined(d[0]) ? (true, 0, (PerfMode)d[0]) : (false, rc, null);
+    }
+
+    public byte ReadSupportedMask()
+    {
+        if (_mask is { } m) return m;
+        var (ok, _, d) = ExecBios(1, 13, null, "hpqBIOSInt128");
+        return ok && d is { Length: >= 7 } ? (_mask = d[6]).Value : (byte)0;
+    }
+
+    public (bool Ok, uint Rc) SetMode(PerfMode mode)
+    {
+        var (ok, rc, _) = ExecBios(2, 76, [(byte)mode, 0, 0, 0], "hpqBIOSInt4");
+        return (ok, rc);
+    }
+
+    public bool? ReadFanAlwaysOn()
+    {
+        if (_fanQueried) return _fanCached;
+        _fanQueried = true;
+        if (_hpBios is null) return null;
+
+        var val = QueryProp(_hpBios, "SELECT * FROM HP_BIOSSetting WHERE Name='Fan Always On'", "CurrentValue")
+               ?? QueryProp(_hpBios, "SELECT * FROM HP_BIOSSetting WHERE Name='Fan Always On'", "Value");
+        if (val is null) return null;
+
+        if (val.Contains("*Enable", StringComparison.OrdinalIgnoreCase) || string.Equals(val, "Enable", StringComparison.OrdinalIgnoreCase))
+            _fanCached = true;
+        else if (val.Contains("*Disable", StringComparison.OrdinalIgnoreCase) || string.Equals(val, "Disable", StringComparison.OrdinalIgnoreCase))
+            _fanCached = false;
+        return _fanCached;
+    }
+
+    public static bool? GetStartupEnabled()
+    {
+        var t = OpenTask();
+        if (t is null) return null;
+        try { short en = 0; return ((delegate* unmanaged[Stdcall]<void*, short*, int>)VT(t)[10])(t, &en) >= 0 ? en != 0 : null; }
+        finally { Rel(t); }
+    }
+
+    public static bool SetStartupEnabled(bool enabled)
+    {
+        var t = OpenTask();
+        if (t is null) return false;
+        try { return ((delegate* unmanaged[Stdcall]<void*, short, int>)VT(t)[11])(t, enabled ? (short)-1 : (short)0) >= 0; }
+        finally { Rel(t); }
+    }
+
+    public static NamedPipeServerStream CreatePipe(string name)
+    {
+        var sid = WindowsIdentity.GetCurrent().User?.Value ?? throw new InvalidOperationException("no SID");
+        var sddl = $"D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;{sid})S:(ML;;NW;;;ME)";
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, out var sd, out _))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        try
+        {
+            var sa = new SecAttr { Len = sizeof(SecAttr), Sd = sd };
+            var h = CreateNamedPipeW($@"\\.\pipe\{name}", 3, 0, 1, 4096, 4096, 0, ref sa);
+            if (h == IntPtr.Zero || h == new IntPtr(-1)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            return new NamedPipeServerStream(PipeDirection.InOut, false, false, new SafePipeHandle(h, true));
+        }
+        finally { LocalFree(sd); }
+    }
+
+    private (bool Ok, uint Rc, byte[]? Data) ExecBios(byte cmd, uint cmdType, byte[]? payload, string method)
+    {
+        if (_wmi is null || _intmPath is null) return (false, BrokerReply.TransportError, null);
+        void* cIntm = null, cIn = null, sig = null, inP = null, inD = null, outP = null;
+        try
+        {
+            if (GetObj(_wmi, "hpqBIntM", &cIntm) < 0 || cIntm is null) return (false, BrokerReply.TransportError, null);
+            fixed (char* pm = method) if (((delegate* unmanaged[Stdcall]<void*, char*, int, void**, void**, int>)VT(cIntm)[19])(cIntm, pm, 0, &sig, null) < 0 || sig is null) return (false, BrokerReply.TransportError, null);
+            if (Spawn(sig, &inP) < 0 || inP is null) return (false, BrokerReply.TransportError, null);
+            if (GetObj(_wmi, "hpqBDataIn", &cIn) < 0 || cIn is null || Spawn(cIn, &inD) < 0 || inD is null) return (false, BrokerReply.TransportError, null);
+
+            Put(inD, "Command", new Var { Vt = 3, U = cmd });
+            Put(inD, "CommandType", new Var { Vt = 3, U = cmdType });
+            Put(inD, "Size", new Var { Vt = 3, U = (uint)(payload?.Length ?? 0) });
+            PutBytes(inD, "hpqBData", payload ?? []);
+            PutBytes(inD, "Sign", Sign);
+            Put(inD, "Active", new Var { Vt = 11, S = -1 });
+            Put(inP, "InData", new Var { Vt = 13, P = (IntPtr)inD });
+
+            var bp = SysAllocString(_intmPath); var bm = SysAllocString(method);
+            int hr;
+            try { hr = ((delegate* unmanaged[Stdcall]<void*, IntPtr, IntPtr, int, void*, void*, void**, void**, int>)VT(_wmi)[24])(_wmi, bp, bm, 0, null, inP, &outP, null); }
+            finally { SysFreeString(bm); SysFreeString(bp); }
+            if (hr < 0 || outP is null) return (false, BrokerReply.TransportError, null);
+
+            var vOut = Get(outP, "OutData");
+            if (vOut.Vt != 13 || vOut.P == IntPtr.Zero) { VariantClear(&vOut); return (false, BrokerReply.TransportError, null); }
+            var outD = (void*)vOut.P;
+            try
+            {
+                var vRc = Get(outD, "rwReturnCode");
+                uint rc = vRc.Vt is 3 or 19 or 17 or 2 or 18 ? vRc.U : BrokerReply.TransportError;
+                VariantClear(&vRc);
+                return (rc == 0, rc, GetBytes(outD, "Data"));
+            }
+            finally { Rel(outD); }
+        }
+        finally { Rel(outP); Rel(inD); Rel(cIn); Rel(inP); Rel(sig); Rel(cIntm); }
+    }
+
+    private static void* ConnectWmi(string ns)
+    {
+        var clsid = ClsidWbem; var iid = IidWbem;
+        if (CoCreateInstance(ref clsid, null, 1, ref iid, out void* loc) < 0 || loc is null) return null;
+        var b = SysAllocString(ns);
+        try
+        {
+            void* svc = null;
+            if (((delegate* unmanaged[Stdcall]<void*, IntPtr, IntPtr, IntPtr, IntPtr, int, IntPtr, void*, void**, int>)VT(loc)[3])(loc, b, 0, 0, 0, 0, 0, null, &svc) < 0 || svc is null) return null;
+            CoSetProxyBlanket(svc, 10, 0, 0, 3, 3, 0, 0);
+            return svc;
+        }
+        finally { SysFreeString(b); Rel(loc); }
+    }
+
+    private static string? QueryProp(void* svc, string wql, string prop)
+    {
+        var bl = SysAllocString("WQL"); var bq = SysAllocString(wql);
+        void* en = null;
+        try
+        {
+            if (((delegate* unmanaged[Stdcall]<void*, IntPtr, IntPtr, int, void*, void**, int>)VT(svc)[20])(svc, bl, bq, 0x30, null, &en) < 0 || en is null) return null;
+            void* obj = null; uint ret = 0;
+            if (((delegate* unmanaged[Stdcall]<void*, int, uint, void**, uint*, int>)VT(en)[4])(en, -1, 1, &obj, &ret) < 0 || ret == 0 || obj is null) return null;
+            try
+            {
+                var v = Get(obj, prop);
+                try { return v.Vt == 8 && v.P != IntPtr.Zero ? Marshal.PtrToStringBSTR(v.P) : null; }
+                finally { VariantClear(&v); }
+            }
+            finally { Rel(obj); }
+        }
+        finally { Rel(en); SysFreeString(bq); SysFreeString(bl); }
+    }
+
+    private static void* OpenTask()
+    {
+        var clsid = ClsidTask; var iid = IidTask;
+        if (CoCreateInstance(ref clsid, null, 1, ref iid, out void* svc) < 0 || svc is null) return null;
+        void* folder = null;
+        try
+        {
+            Var e = default;
+            if (((delegate* unmanaged[Stdcall]<void*, Var*, Var*, Var*, Var*, int>)VT(svc)[10])(svc, &e, &e, &e, &e) < 0) return null;
+            var bf = SysAllocString(@"\myFF");
+            try { if (((delegate* unmanaged[Stdcall]<void*, IntPtr, void**, int>)VT(svc)[7])(svc, bf, &folder) < 0 || folder is null) return null; }
+            finally { SysFreeString(bf); }
+            var bt = SysAllocString("myFF Broker");
+            try { void* t = null; return ((delegate* unmanaged[Stdcall]<void*, IntPtr, void**, int>)VT(folder)[13])(folder, bt, &t) >= 0 ? t : null; }
+            finally { SysFreeString(bt); }
+        }
+        finally { Rel(folder); Rel(svc); }
+    }
+
+    private static int GetObj(void* svc, string p, void** o) { var b = SysAllocString(p); try { return ((delegate* unmanaged[Stdcall]<void*, IntPtr, int, void*, void**, void**, int>)VT(svc)[6])(svc, b, 0, null, o, null); } finally { SysFreeString(b); } }
+    private static int Spawn(void* c, void** i) => ((delegate* unmanaged[Stdcall]<void*, int, void**, int>)VT(c)[15])(c, 0, i);
+    private static void Put(void* o, string n, Var v) { fixed (char* p = n) ((delegate* unmanaged[Stdcall]<void*, char*, int, Var*, int, int>)VT(o)[5])(o, p, 0, &v, 0); }
+    private static Var Get(void* o, string n) { Var v = default; fixed (char* p = n) ((delegate* unmanaged[Stdcall]<void*, char*, int, Var*, int*, int*, int>)VT(o)[4])(o, p, 0, &v, null, null); return v; }
+    private static void PutBytes(void* o, string n, byte[] b)
+    {
+        var psa = SafeArrayCreateVector(17, 0, (uint)b.Length);
+        if (psa == IntPtr.Zero) return;
+        if (b.Length > 0 && SafeArrayAccessData(psa, out byte* d) == 0) { fixed (byte* s = b) Buffer.MemoryCopy(s, d, b.Length, b.Length); SafeArrayUnaccessData(psa); }
+        var v = new Var { Vt = 0x2011, P = psa }; Put(o, n, v); VariantClear(&v);
+    }
+    private static byte[]? GetBytes(void* o, string n)
+    {
+        var v = Get(o, n);
+        try
+        {
+            if (v.Vt != 0x2011 || v.P == IntPtr.Zero || SafeArrayGetLBound(v.P, 1, out int lo) < 0 || SafeArrayGetUBound(v.P, 1, out int hi) < 0) return null;
+            int len = hi - lo + 1;
+            var res = new byte[Math.Max(0, len)];
+            if (len > 0 && SafeArrayAccessData(v.P, out byte* d) == 0) { fixed (byte* dst = res) Buffer.MemoryCopy(d, dst, len, len); SafeArrayUnaccessData(v.P); }
+            return res;
+        }
+        finally { VariantClear(&v); }
+    }
+
+    private static void** VT(void* p) => *(void***)p;
+    private static void Rel(void* p) { if (p is not null) ((delegate* unmanaged[Stdcall]<void*, uint>)VT(p)[2])(p); }
+    public void Dispose() { Rel(_hpBios); _hpBios = null; Rel(_wmi); _wmi = null; }
+
+    [StructLayout(LayoutKind.Explicit, Size = 24)] private struct Var { [FieldOffset(0)] public ushort Vt; [FieldOffset(8)] public short S; [FieldOffset(8)] public uint U; [FieldOffset(8)] public IntPtr P; }
+    [StructLayout(LayoutKind.Sequential)] private struct SecAttr { public int Len; public IntPtr Sd; [MarshalAs(UnmanagedType.Bool)] public bool Inherit; }
+
+    [DllImport("ole32.dll")] private static extern int CoCreateInstance(ref Guid c, void* o, uint ctx, ref Guid i, out void* p);
+    [DllImport("ole32.dll")] private static extern int CoSetProxyBlanket(void* p, uint a, uint z, IntPtr sp, uint al, uint il, IntPtr ai, uint cap);
+    [DllImport("oleaut32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SysAllocString(string s);
+    [DllImport("oleaut32.dll")] private static extern void SysFreeString(IntPtr b);
+    [DllImport("oleaut32.dll")] private static extern int VariantClear(Var* v);
+    [DllImport("oleaut32.dll")] private static extern IntPtr SafeArrayCreateVector(ushort vt, int lb, uint n);
+    [DllImport("oleaut32.dll")] private static extern int SafeArrayAccessData(IntPtr psa, out byte* d);
+    [DllImport("oleaut32.dll")] private static extern int SafeArrayUnaccessData(IntPtr psa);
+    [DllImport("oleaut32.dll")] private static extern int SafeArrayGetLBound(IntPtr psa, uint dim, out int lb);
+    [DllImport("oleaut32.dll")] private static extern int SafeArrayGetUBound(IntPtr psa, uint dim, out int ub);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string s, uint rev, out IntPtr sd, out uint sz);
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] private static extern IntPtr CreateNamedPipeW(string n, uint om, uint pm, uint mi, int ob, int ib, int to, ref SecAttr sa);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr LocalFree(IntPtr h);
+}
