@@ -22,9 +22,8 @@ internal sealed unsafe class NativeBrokerHost : IDisposable
     private void* _wmi, _hpBios;
     private string? _intmPath, _settingIfacePath;
     private byte? _mask;
-    private bool? _fanCached;
     private BrokerFlags _flags;
-    private bool _biosMetaLoaded;
+    private bool _flagsLoaded;
 
     public static NativeBrokerHost? TryCreate()
     {
@@ -56,33 +55,39 @@ internal sealed unsafe class NativeBrokerHost : IDisposable
         return (ok, rc);
     }
 
-    public (bool? FanAlwaysOn, BrokerFlags Flags) ReadBiosSettingsMeta()
+    public (bool? FanAlwaysOn, byte? BacklightIndex, BrokerFlags Flags) ReadBiosSettingsState()
     {
-        if (_biosMetaLoaded) return (_fanCached, _flags);
-        _biosMetaLoaded = true;
-        if (_hpBios is null) return (null, BrokerFlags.None);
+        if (_hpBios is null) return (null, null, BrokerFlags.None);
 
-        var flags = BrokerFlags.None;
-        if (QueryUInt(_hpBios, "SELECT * FROM HP_BIOSPassword WHERE Name='Setup Password'", "IsSet", 0) == 1)
-            flags |= BrokerFlags.SetupPasswordSet;
+        if (!_flagsLoaded)
+        {
+            _flagsLoaded = true;
+            var flags = BrokerFlags.None;
+            if (QueryUInt(_hpBios, "SELECT * FROM HP_BIOSPassword WHERE Name='Setup Password'", "IsSet", 0) == 1)
+                flags |= BrokerFlags.SetupPasswordSet;
+            if (QueryUInt(_hpBios, "SELECT * FROM HP_BIOSSetting WHERE Name='Fan Always On'", "IsReadOnly", 1) == 0)
+                flags |= BrokerFlags.FanWritable;
+            if (QueryUInt(_hpBios, "SELECT * FROM HP_BIOSSetting WHERE Name='Keyboard Backlight Timeout'", "IsReadOnly", 1) == 0)
+                flags |= BrokerFlags.BacklightWritable;
+            _flags = flags;
+        }
 
+        bool? fan = null;
         var fanVal = QueryProp(_hpBios, "SELECT * FROM HP_BIOSSetting WHERE Name='Fan Always On'", "CurrentValue")
                   ?? QueryProp(_hpBios, "SELECT * FROM HP_BIOSSetting WHERE Name='Fan Always On'", "Value");
         if (fanVal is not null)
         {
             if (fanVal.Contains("*Enable", StringComparison.OrdinalIgnoreCase) || string.Equals(fanVal, "Enable", StringComparison.OrdinalIgnoreCase))
-                _fanCached = true;
+                fan = true;
             else if (fanVal.Contains("*Disable", StringComparison.OrdinalIgnoreCase) || string.Equals(fanVal, "Disable", StringComparison.OrdinalIgnoreCase))
-                _fanCached = false;
+                fan = false;
         }
 
-        if (QueryUInt(_hpBios, "SELECT * FROM HP_BIOSSetting WHERE Name='Fan Always On'", "IsReadOnly", 1) == 0)
-            flags |= BrokerFlags.FanWritable;
-        if (QueryUInt(_hpBios, "SELECT * FROM HP_BIOSSetting WHERE Name='Keyboard Backlight Timeout'", "IsReadOnly", 1) == 0)
-            flags |= BrokerFlags.BacklightWritable;
+        var blVal = QueryProp(_hpBios, "SELECT * FROM HP_BIOSSetting WHERE Name='Keyboard Backlight Timeout'", "CurrentValue")
+                 ?? QueryProp(_hpBios, "SELECT * FROM HP_BIOSSetting WHERE Name='Keyboard Backlight Timeout'", "Value");
+        var blIdx = BrokerReply.FindBacklightIndex(blVal);
 
-        _flags = flags;
-        return (_fanCached, _flags);
+        return (fan, blIdx, _flags);
     }
 
     /// <summary>
@@ -120,9 +125,6 @@ internal sealed unsafe class NativeBrokerHost : IDisposable
             var vRc = Get(outP, "Return");
             uint rc = vRc.Vt is 3 or 19 or 17 or 2 or 18 ? vRc.U : BrokerReply.TransportError;
             VariantClear(&vRc);
-
-            if (rc == 0 && string.Equals(name, "Fan Always On", StringComparison.Ordinal))
-                _fanCached = string.Equals(value, "Enable", StringComparison.OrdinalIgnoreCase);
 
             return (rc == 0, rc);
         }

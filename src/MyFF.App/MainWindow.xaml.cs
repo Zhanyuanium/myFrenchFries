@@ -19,6 +19,7 @@ public sealed partial class MainWindow : Window
 
     private readonly Dictionary<PerfMode, (Button Btn, TextBlock Title)> _modeTiles = new();
     private PerfMode? _currentMode;
+    private int _backlightIndex = -1;
     private bool _suppressEvents;
     private bool _setupPasswordRequired;
     private string? _biosPassword;
@@ -155,6 +156,8 @@ public sealed partial class MainWindow : Window
             ToolTipService.SetToolTip(FanAlwaysOnSwitch, "本机固件不支持修改此设置");
 
         BacklightTimeoutBox.IsEnabled = snap.Ok && snap.BacklightWritable;
+        _backlightIndex = snap.BacklightIndex is { } bi ? bi : -1;
+        BacklightTimeoutBox.SelectedIndex = _backlightIndex;
         if (!BacklightTimeoutBox.IsEnabled)
             ToolTipService.SetToolTip(BacklightTimeoutBox, "本机固件不支持修改此设置");
 
@@ -310,7 +313,12 @@ public sealed partial class MainWindow : Window
         }
 
         var res = await Task.Run(() => BrokerClient.SetFanAlwaysOn(target, pw));
-        if (res.Ok) { ErrorBar.IsOpen = false; return; }
+        if (res.Ok)
+        {
+            ErrorBar.IsOpen = false;
+            RebootBar.IsOpen = true;
+            return;
+        }
 
         HandleBiosWriteError("风扇常转", res.ReturnCode);
         _suppressEvents = true;
@@ -320,24 +328,45 @@ public sealed partial class MainWindow : Window
 
     private async void OnBacklightTimeoutChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_suppressEvents || BacklightTimeoutBox.SelectedIndex < 0) return;
+        if (_suppressEvents || BacklightTimeoutBox.SelectedIndex < 0 || BacklightTimeoutBox.SelectedIndex == _backlightIndex) return;
         var idx = (byte)BacklightTimeoutBox.SelectedIndex;
         var pw = await EnsureBiosPasswordAsync();
         if (pw is null)
         {
             _suppressEvents = true;
-            BacklightTimeoutBox.SelectedIndex = -1;
+            BacklightTimeoutBox.SelectedIndex = _backlightIndex;
             _suppressEvents = false;
             return;
         }
 
         var res = await Task.Run(() => BrokerClient.SetBacklightTimeout(idx, pw));
-        if (res.Ok) { ErrorBar.IsOpen = false; return; }
+        if (res.Ok)
+        {
+            _backlightIndex = idx;
+            ErrorBar.IsOpen = false;
+            RebootBar.IsOpen = true;
+            return;
+        }
 
         HandleBiosWriteError("键盘背光超时", res.ReturnCode);
         _suppressEvents = true;
-        BacklightTimeoutBox.SelectedIndex = -1;
+        BacklightTimeoutBox.SelectedIndex = _backlightIndex;
         _suppressEvents = false;
+    }
+
+    private async void OnRebootClicked(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = "确认重启电脑？",
+            Content = "重启后新的 BIOS 设置将由固件加载生效。请先保存未保存的工作。",
+            PrimaryButtonText = "立即重启",
+            CloseButtonText = "稍后",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+            Process.Start(new ProcessStartInfo { FileName = "shutdown.exe", Arguments = "/r /t 0", CreateNoWindow = true, UseShellExecute = false });
     }
 
     /// <summary>

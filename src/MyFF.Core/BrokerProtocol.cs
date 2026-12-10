@@ -23,9 +23,10 @@ public enum BrokerFlags : byte
 }
 
 /// <summary>
-/// Fixed 10-byte binary response from MyFF.Broker:
+/// Fixed 11-byte binary response from MyFF.Broker:
 /// [0] ok (0/1), [1..4] rc (uint32 LE), [5] mode (0xFF=unknown), [6] supportedMask,
-/// [7] fanAlwaysOn (0/1/0xFF), [8] startupEnabled (0/1/0xFF), [9] BrokerFlags.
+/// [7] fanAlwaysOn (0/1/0xFF), [8] startupEnabled (0/1/0xFF), [9] BrokerFlags,
+/// [10] backlightIndex (0..5, 0xFF=unknown).
 /// </summary>
 public readonly record struct BrokerReply(
     bool Ok,
@@ -34,10 +35,11 @@ public readonly record struct BrokerReply(
     byte SupportedMask,
     bool? FanAlwaysOn,
     bool? StartupEnabled,
-    BrokerFlags Flags = BrokerFlags.None)
+    BrokerFlags Flags = BrokerFlags.None,
+    byte? BacklightIndex = null)
 {
     public const string PipeName = "myff.broker";
-    public const int ReplyBytes = 10;
+    public const int ReplyBytes = 11;
     public const int MaxPasswordBytes = 128;
     public const uint TransportError = uint.MaxValue;
 
@@ -55,7 +57,20 @@ public readonly record struct BrokerReply(
     public bool FanWritable => (Flags & BrokerFlags.FanWritable) != 0;
     public bool BacklightWritable => (Flags & BrokerFlags.BacklightWritable) != 0;
 
-    public static BrokerReply Fail(uint rc = TransportError) => new(false, rc, null, 0, null, null, BrokerFlags.None);
+    public static BrokerReply Fail(uint rc = TransportError) => new(false, rc, null, 0, null, null, BrokerFlags.None, null);
+
+    public static byte? FindBacklightIndex(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        for (byte i = 0; i < BacklightTimeouts.Length; i++)
+        {
+            var fw = BacklightTimeouts[i].FirmwareValue;
+            if (string.Equals(raw, fw, StringComparison.OrdinalIgnoreCase) ||
+                raw.Contains("*" + fw, StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+        return null;
+    }
 
     public void WriteTo(Span<byte> buf)
     {
@@ -66,6 +81,7 @@ public readonly record struct BrokerReply(
         buf[7] = FanAlwaysOn is { } f ? (f ? (byte)1 : (byte)0) : (byte)0xFF;
         buf[8] = StartupEnabled is { } s ? (s ? (byte)1 : (byte)0) : (byte)0xFF;
         buf[9] = (byte)Flags;
+        buf[10] = BacklightIndex is { } b && b < BacklightTimeouts.Length ? b : (byte)0xFF;
     }
 
     public static BrokerReply ReadFrom(ReadOnlySpan<byte> buf) => new(
@@ -75,7 +91,8 @@ public readonly record struct BrokerReply(
         SupportedMask: buf[6],
         FanAlwaysOn: buf[7] <= 1 ? buf[7] == 1 : null,
         StartupEnabled: buf[8] <= 1 ? buf[8] == 1 : null,
-        Flags: (BrokerFlags)buf[9]);
+        Flags: (BrokerFlags)buf[9],
+        BacklightIndex: buf[10] < BacklightTimeouts.Length ? buf[10] : null);
 }
 
 public static class BrokerClient

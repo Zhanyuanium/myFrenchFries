@@ -140,11 +140,17 @@ For the UI: gate the toggle on `IsReadOnly`, ask for the setup password when
 `HP_BIOSPassword:Setup Password.IsSet = 1`, and on `6` say "wrong password or locked out — power
 cycle before retrying" instead of retrying.
 
-## Current values and what a UI can trust
+## Current values and reboot semantics
 
 - `Value` returns `*current,others` for enumerations, and `CurrentValue` is authoritative.
-- `Keyboard Backlight Timeout` reports `CurrentValue = <-Unknown->`: the EC never exposes it, so the
-  UI can offer values but cannot show the current one.
+- `SetBIOSSetting` returning `0` writes BIOS NVRAM; EC-managed items (`Fan Always On`, `Keyboard
+  Backlight Timeout`) are loaded by the EC at POST and **require a reboot** to take effect. No
+  runtime/hot-apply HP WMI command exists for either setting (`HP.SystemControl.BiosWmi.dll` only
+  exposes thermal/performance modes).
+- `Keyboard Backlight Timeout` reports a readable `CurrentValue` on this unit (e.g. `30 secs.`); the
+  earlier `<-Unknown->` observation is obsolete.
+- On BIOS `W75 01.05.00`, `Fan Always On` only requests a minimum spinning floor (not full speed),
+  and EC thermal curves may still override it. No fan RPM WMI telemetry is exposed on this unit.
 
 ## Not present on this machine
 

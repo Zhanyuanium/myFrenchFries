@@ -57,8 +57,8 @@ internal static class Program
     private static BrokerReply Snapshot(NativeBrokerHost h)
     {
         var (ok, rc, mode) = h.ReadMode();
-        var (fan, flags) = h.ReadBiosSettingsMeta();
-        return new(ok, rc, mode, h.ReadSupportedMask(), fan, NativeBrokerHost.GetStartupEnabled(), flags);
+        var (fan, bl, flags) = h.ReadBiosSettingsState();
+        return new(ok, rc, mode, h.ReadSupportedMask(), fan, NativeBrokerHost.GetStartupEnabled(), flags, bl);
     }
 
     private static BrokerReply SetMode(NativeBrokerHost h, PerfMode mode)
@@ -76,7 +76,7 @@ internal static class Program
     private static BrokerReply SetBacklight(NativeBrokerHost h, byte index, string password)
     {
         var (ok, rc) = h.SetBiosSetting("Keyboard Backlight Timeout", BrokerReply.BacklightTimeouts[index].FirmwareValue, password);
-        return new(ok, rc, null, 0, null, null);
+        return new(ok, rc, null, 0, null, null, BrokerFlags.None, ok ? index : null);
     }
 
     private static string ReadPassword(Stream s)
