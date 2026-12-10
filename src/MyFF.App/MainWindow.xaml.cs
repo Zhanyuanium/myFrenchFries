@@ -15,21 +15,11 @@ public sealed partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hwnd);
 
-    private static readonly (string Label, string FirmwareValue)[] BacklightTimeouts =
-    [
-        ("5 秒", "5 secs."),
-        ("15 秒", "15 secs."),
-        ("30 秒", "30 secs."),
-        ("1 分钟", "1 min.."),
-        ("5 分钟", "5 mins."),
-        ("从不", "Never."),
-    ];
-
     private readonly IFirmwareGateway? _firmware;
     private PerfMode? _currentMode;
     private bool _suppressModeChange;
-    private bool _suppressToggleWrite;
-    private string? _biosPassword;
+    private bool _suppressTouchpadToggle;
+    private bool _suppressStartupToggle;
 
     public MainWindow()
     {
@@ -44,6 +34,10 @@ public sealed partial class MainWindow : Window
         AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
 
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "myff.ico");
+        if (File.Exists(iconPath))
+            AppWindow.SetIcon(iconPath);
+
         // Prefer the broker: the UI stays unelevated. Running the app elevated is a dev-only fallback.
         _firmware = BrokerFirmwareGateway.IsAvailable()
             ? new BrokerFirmwareGateway()
@@ -53,12 +47,12 @@ public sealed partial class MainWindow : Window
         Safe(LoadBattery);
         Safe(LoadModes);
         Safe(LoadFirmwareSettings);
+        Safe(LoadTouchpadGesture);
+        Safe(LoadStartup);
 
         var connected = _firmware is not null;
         BrokerBar.IsOpen = !connected;
         ModeSelector.IsEnabled = connected;
-        FanAlwaysOnSwitch.IsEnabled = connected;
-        BacklightTimeoutBox.IsEnabled = connected;
         VersionText.Text = "myFF 0.1.0";
 
         LogDiagnostics(connected);
@@ -177,18 +171,125 @@ public sealed partial class MainWindow : Window
 
     private void LoadFirmwareSettings()
     {
-        foreach (var (label, value) in BacklightTimeouts)
-            BacklightTimeoutBox.Items.Add(new ComboBoxItem { Content = label, Tag = value });
-
         if (_firmware is null)
             return;
 
         var settings = _firmware.GetSettings().ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
 
         if (settings.TryGetValue("Fan Always On", out var fan))
-            FanAlwaysOnSwitch.IsOn = string.Equals(fan.CurrentValue, "Enable", StringComparison.OrdinalIgnoreCase);
+        {
+            FanAlwaysOnValue.Text = fan.CurrentValue switch
+            {
+                var v when string.Equals(v, "Enable", StringComparison.OrdinalIgnoreCase) => "已开启",
+                var v when string.Equals(v, "Disable", StringComparison.OrdinalIgnoreCase) => "已关闭",
+                var v when !string.IsNullOrWhiteSpace(v) => v,
+                _ => "—",
+            };
+        }
 
-        // The firmware reports <-Unknown-> for the backlight timeout, so nothing is preselected.
+        if (settings.TryGetValue("Keyboard Backlight Timeout", out var kbd) &&
+            !string.IsNullOrWhiteSpace(kbd.CurrentValue) &&
+            !string.Equals(kbd.CurrentValue, "<-Unknown->", StringComparison.OrdinalIgnoreCase))
+        {
+            BacklightTimeoutValue.Text = kbd.CurrentValue;
+        }
+    }
+
+    private void LoadTouchpadGesture()
+    {
+        var result = TouchpadGestureClient.GetEnabled();
+        if (!result.Ok)
+        {
+            TouchpadGestureSwitch.IsEnabled = false;
+            ToolTipService.SetToolTip(TouchpadGestureSwitch, result.Error ?? "不可用");
+            return;
+        }
+
+        _suppressTouchpadToggle = true;
+        TouchpadGestureSwitch.IsOn = result.Value;
+        TouchpadGestureSwitch.IsEnabled = true;
+        _suppressTouchpadToggle = false;
+    }
+
+    private void OnTouchpadGestureToggled(object sender, RoutedEventArgs e)
+    {
+        if (_suppressTouchpadToggle)
+            return;
+
+        var target = TouchpadGestureSwitch.IsOn;
+        var result = TouchpadGestureClient.SetEnabled(target);
+        if (result.Ok)
+        {
+            FirmwareErrorBar.IsOpen = false;
+            return;
+        }
+
+        LogLine("touchpad gesture write failed", $"win32={result.Win32Error} error={result.Error ?? "-"}");
+        _suppressTouchpadToggle = true;
+        TouchpadGestureSwitch.IsOn = !target;
+        _suppressTouchpadToggle = false;
+
+        FirmwareErrorBar.Title = "触控板设置失败";
+        FirmwareErrorBar.Message = result.Error ?? $"写入触控板边缘手势失败 (Win32={result.Win32Error})";
+        FirmwareErrorBar.IsOpen = true;
+    }
+
+    private void LoadStartup()
+    {
+        var enabled = _firmware?.GetStartupEnabled();
+        if (enabled is not { } value)
+        {
+            StartupSwitch.IsEnabled = false;
+            ToolTipService.SetToolTip(StartupSwitch, "未注册后台提权任务（\\myFF\\myFF Broker）");
+            return;
+        }
+
+        _suppressStartupToggle = true;
+        StartupSwitch.IsOn = value;
+        StartupSwitch.IsEnabled = true;
+        _suppressStartupToggle = false;
+    }
+
+    private void OnStartupToggled(object sender, RoutedEventArgs e)
+    {
+        if (_suppressStartupToggle || _firmware is null)
+            return;
+
+        var target = StartupSwitch.IsOn;
+        var result = _firmware.SetStartupEnabled(target);
+        if (result.Ok)
+        {
+            FirmwareErrorBar.IsOpen = false;
+            return;
+        }
+
+        LogLine("startup toggle failed", $"rc={result.ReturnCode} error={result.Error ?? "-"}");
+        _suppressStartupToggle = true;
+        StartupSwitch.IsOn = !target;
+        _suppressStartupToggle = false;
+
+        FirmwareErrorBar.Title = "开机启动设置失败";
+        FirmwareErrorBar.Message = result.Error ?? $"更新计划任务失败，返回码 {result.ReturnCode}。";
+        FirmwareErrorBar.IsOpen = true;
+    }
+
+    private void OnDocsClicked(object sender, RoutedEventArgs e)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            var doc = Path.Combine(dir.FullName, "docs", "bios-protocol.md");
+            if (File.Exists(doc))
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = doc,
+                    UseShellExecute = true,
+                });
+                return;
+            }
+            dir = dir.Parent;
+        }
     }
 
     private void OnModeSelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
@@ -215,102 +316,6 @@ public sealed partial class MainWindow : Window
         _suppressModeChange = true;
         sender.SelectedItem = sender.Items.FirstOrDefault(i => Equals(i.Tag, _currentMode));
         _suppressModeChange = false;
-    }
-
-    private async void OnFanAlwaysOnToggled(object sender, RoutedEventArgs e)
-    {
-        if (_suppressToggleWrite || _firmware is null)
-            return;
-
-        var value = FanAlwaysOnSwitch.IsOn ? "Enable" : "Disable";
-        var result = await WriteSettingAsync("Fan Always On", value);
-        if (result.Ok)
-            return;
-
-        // Firmware refused: put the switch back where it was and say why.
-        LogLine("fan write failed", $"rc={result.ReturnCode} error={result.Error ?? "-"}");
-        _suppressToggleWrite = true;
-        FanAlwaysOnSwitch.IsOn = !FanAlwaysOnSwitch.IsOn;
-        _suppressToggleWrite = false;
-        ShowWriteFailure("风扇常转", result.ReturnCode);
-    }
-
-    private async void OnBacklightTimeoutChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_suppressToggleWrite || _firmware is null || BacklightTimeoutBox.SelectedItem is not ComboBoxItem item)
-            return;
-
-        if (item.Tag is not string raw)
-            return;
-
-        var result = await WriteSettingAsync("Keyboard Backlight Timeout", raw);
-        if (result.Ok)
-            return;
-
-        _suppressToggleWrite = true;
-        BacklightTimeoutBox.SelectedItem = null;
-        _suppressToggleWrite = false;
-        ShowWriteFailure("键盘背光超时", result.ReturnCode);
-    }
-
-    /// <summary>
-    /// Writes a named setting, asking for the BIOS setup password the first time the firmware says
-    /// Access Denied (return code 6). The password lives in memory for this session only.
-    /// </summary>
-    private async Task<FirmwareResult<bool>> WriteSettingAsync(string name, string value)
-    {
-        if (_firmware is null)
-            return FirmwareResult<bool>.Failure(BrokerResponse.RoundTripError, "no firmware gateway");
-
-        var attempt = _firmware.SetSetting(name, value, _biosPassword);
-        if (attempt.Ok || attempt.ReturnCode != 6)
-            return attempt;
-
-        var password = await AskBiosPasswordAsync();
-        if (password is null)
-            return attempt;
-
-        _biosPassword = password;
-        return _firmware.SetSetting(name, value, _biosPassword);
-    }
-
-    private async Task<string?> AskBiosPasswordAsync()
-    {
-        var box = new PasswordBox
-        {
-            PlaceholderText = "BIOS Setup 密码",
-            PasswordRevealMode = PasswordRevealMode.Peek,
-        };
-
-        var dialog = new ContentDialog
-        {
-            XamlRoot = Content.XamlRoot,
-            Title = "需要 BIOS Setup 密码",
-            Content = new StackPanel
-            {
-                Spacing = 8,
-                Children =
-                {
-                    new TextBlock { Text = "这台机器的固件要求管理员密码才能修改设置。密码只保留在本次运行中，不写入磁盘。", TextWrapping = TextWrapping.Wrap },
-                    box,
-                },
-            },
-            PrimaryButtonText = "确定",
-            CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Primary,
-        };
-
-        var result = await dialog.ShowAsync();
-        return result == ContentDialogResult.Primary && box.Password.Length > 0 ? box.Password : null;
-    }
-
-    private void ShowWriteFailure(string setting, uint returnCode)
-    {
-        FirmwareErrorBar.Title = "固件拒绝写入";
-        FirmwareErrorBar.Message = returnCode == 6
-            ? $"「{setting}」写入被固件拒绝（返回码 6，Access Denied）：需要 BIOS Setup 密码或密码不正确。"
-            : $"「{setting}」写入失败，返回码 {returnCode}。";
-        FirmwareErrorBar.IsOpen = true;
     }
 
     private void LogDiagnostics(bool connected)

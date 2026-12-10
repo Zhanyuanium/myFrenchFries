@@ -146,6 +146,20 @@ internal static class Program
                         : BrokerResponse.Failure(result.Error ?? "set setting failed", result.ReturnCode);
                 }
 
+                case BrokerCommands.GetStartup:
+                    return new BrokerResponse(true, StartupEnabled: gateway.GetStartupEnabled());
+
+                case BrokerCommands.SetStartup:
+                {
+                    if (request.Enabled is not { } enabled)
+                        return BrokerResponse.Failure("missing enabled");
+
+                    var result = gateway.SetStartupEnabled(enabled);
+                    return result.Ok
+                        ? new BrokerResponse(true, StartupEnabled: enabled)
+                        : BrokerResponse.Failure(result.Error ?? "set startup failed", result.ReturnCode);
+                }
+
                 default:
                     return BrokerResponse.Failure("unknown command");
             }

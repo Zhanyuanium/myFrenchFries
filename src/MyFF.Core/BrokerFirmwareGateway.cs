@@ -83,6 +83,20 @@ public sealed class BrokerFirmwareGateway : IFirmwareGateway
             : FirmwareResult<bool>.Failure(response?.ReturnCode ?? BrokerResponse.RoundTripError, response?.Error);
     }
 
+    public bool? GetStartupEnabled()
+    {
+        var response = Call(new BrokerRequest(BrokerCommands.GetStartup));
+        return response is { Ok: true } ? response.StartupEnabled : null;
+    }
+
+    public FirmwareResult<bool> SetStartupEnabled(bool enabled)
+    {
+        var response = Call(new BrokerRequest(BrokerCommands.SetStartup, Enabled: enabled));
+        return response is { Ok: true }
+            ? FirmwareResult<bool>.Success(enabled)
+            : FirmwareResult<bool>.Failure(response?.ReturnCode ?? BrokerResponse.RoundTripError, response?.Error);
+    }
+
     private BrokerResponse? Call(BrokerRequest request)
     {
         using var pipe = new NamedPipeClientStream(".", BrokerJson.PipeName, PipeDirection.InOut, PipeOptions.None);

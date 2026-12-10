@@ -61,8 +61,8 @@
                 <InfoBar x:Name="FirmwareErrorBar" Severity="Error" IsOpen="False" IsClosable="True"
                          Title="固件拒绝写入" Margin="0,8,0,0" />
 
-                <!-- Firmware switches -->
-                <TextBlock Text="固件开关" Style="{StaticResource SectionHeader}" Margin="0,18,0,8" />
+                <!-- Firmware settings (read-only on this unit: SetBIOSSetting returns 6 globally) -->
+                <TextBlock Text="固件设置（只读）" Style="{StaticResource SectionHeader}" Margin="0,18,0,8" />
 
                 <Border Style="{StaticResource Card}">
                     <Grid ColumnSpacing="12">
@@ -74,8 +74,8 @@
                             <TextBlock Text="风扇常转" Style="{StaticResource CardTitle}" />
                             <TextBlock Text="关闭时按温度自动控制风扇" Style="{StaticResource CardDescription}" />
                         </StackPanel>
-                        <ToggleSwitch x:Name="FanAlwaysOnSwitch" Grid.Column="1" OnContent="" OffContent=""
-                                      MinWidth="0" Toggled="OnFanAlwaysOnToggled" />
+                        <TextBlock x:Name="FanAlwaysOnValue" Grid.Column="1" VerticalAlignment="Center"
+                                   FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="—" />
                     </Grid>
                 </Border>
 
@@ -87,15 +87,15 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel>
                             <TextBlock Text="键盘背光超时" Style="{StaticResource CardTitle}" />
-                            <TextBlock Text="固件不上报当前值，仅可设置" Style="{StaticResource CardDescription}" />
+                            <TextBlock Text="固件不上报当前值" Style="{StaticResource CardDescription}" />
                         </StackPanel>
-                        <ComboBox x:Name="BacklightTimeoutBox" Grid.Column="1" MinWidth="112" PlaceholderText="未上报"
-                                  SelectionChanged="OnBacklightTimeoutChanged" />
+                        <TextBlock x:Name="BacklightTimeoutValue" Grid.Column="1" VerticalAlignment="Center"
+                                   FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="未上报" />
                     </Grid>
                 </Border>
 
                 <TextBlock x:Name="FirmwareFooter" Style="{StaticResource Muted}" Margin="2,6,0,0"
-                           Text="写入由固件确认，返回码非 0 时会在此处显示原样错误" />
+                           Text="本机固件拒绝系统侧写入 BIOS 设置（返回码 6），仅展示当前状态" />
 
                 <!-- Trackpad -->
                 <TextBlock Text="触控板" Style="{StaticResource SectionHeader}" Margin="0,18,0,8" />
@@ -110,7 +110,7 @@
                             <TextBlock Text="单指从触控板左右边缘滑动可调亮度 / 音量" Style="{StaticResource CardDescription}" />
                         </StackPanel>
                         <ToggleSwitch x:Name="TouchpadGestureSwitch" Grid.Column="1" OnContent="" OffContent=""
-                                      MinWidth="0" IsEnabled="False" />
+                                      MinWidth="0" IsEnabled="False" Toggled="OnTouchpadGestureToggled" />
                     </Grid>
                 </Border>
 
@@ -128,13 +128,13 @@
                             <TextBlock Text="仅启动后台提权进程" Style="{StaticResource CardDescription}" />
                         </StackPanel>
                         <ToggleSwitch x:Name="StartupSwitch" Grid.Column="1" OnContent="" OffContent=""
-                                      MinWidth="0" IsEnabled="False" />
+                                      MinWidth="0" IsEnabled="False" Toggled="OnStartupToggled" />
                     </Grid>
                 </Border>
 
                 <StackPanel Orientation="Horizontal" Spacing="14" Margin="2,10,0,0">
                     <TextBlock x:Name="VersionText" Style="{StaticResource Muted}" />
-                    <HyperlinkButton Content="BIOS 协议文档" Padding="0" FontSize="11" />
+                    <HyperlinkButton Content="BIOS 协议文档" Padding="0" FontSize="11" Click="OnDocsClicked" />
                 </StackPanel>
 
             </StackPanel>

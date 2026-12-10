@@ -11,6 +11,8 @@ public interface IFirmwareGateway
     FirmwareResult<bool> SetMode(PerfMode mode);
     IReadOnlyList<FirmwareSetting> GetSettings();
     FirmwareResult<bool> SetSetting(string name, string value, string? password = null);
+    bool? GetStartupEnabled();
+    FirmwareResult<bool> SetStartupEnabled(bool enabled);
 }
 
 /// <summary>Direct WMI access. Only usable with an administrator token.</summary>
@@ -62,6 +64,10 @@ public sealed class DirectFirmwareGateway : IFirmwareGateway, IDisposable
             _settings[name] = existing with { CurrentValue = value };
         return result;
     }
+
+    public bool? GetStartupEnabled() => BrokerStartupTask.GetEnabled();
+
+    public FirmwareResult<bool> SetStartupEnabled(bool enabled) => BrokerStartupTask.SetEnabled(enabled);
 
     public void Dispose()
     {

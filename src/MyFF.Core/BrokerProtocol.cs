@@ -12,6 +12,8 @@ public static class BrokerCommands
     public const string SetMode = "setMode";
     public const string GetSettings = "getSettings";
     public const string SetSetting = "setSetting";
+    public const string GetStartup = "getStartup";
+    public const string SetStartup = "setStartup";
 }
 
 public sealed record BrokerRequest(
@@ -19,7 +21,8 @@ public sealed record BrokerRequest(
     [property: JsonPropertyName("mode")] int? Mode = null,
     [property: JsonPropertyName("name")] string? Name = null,
     [property: JsonPropertyName("value")] string? Value = null,
-    [property: JsonPropertyName("password")] string? Password = null);
+    [property: JsonPropertyName("password")] string? Password = null,
+    [property: JsonPropertyName("enabled")] bool? Enabled = null);
 
 public sealed record BrokerSettingDto(
     [property: JsonPropertyName("name")] string Name,
@@ -33,7 +36,8 @@ public sealed record BrokerResponse(
     [property: JsonPropertyName("error")] string? Error = null,
     [property: JsonPropertyName("mode")] int? Mode = null,
     [property: JsonPropertyName("supportedModes")] int[]? SupportedModes = null,
-    [property: JsonPropertyName("settings")] BrokerSettingDto[]? Settings = null)
+    [property: JsonPropertyName("settings")] BrokerSettingDto[]? Settings = null,
+    [property: JsonPropertyName("startupEnabled")] bool? StartupEnabled = null)
 {
     public static BrokerResponse Failure(string error, uint rc = RoundTripError) =>
         new(false, rc, error);
