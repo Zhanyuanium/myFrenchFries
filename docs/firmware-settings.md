@@ -46,23 +46,31 @@ caller error. Reads are unaffected, and the private performance-mode channel (`0
 successfully — so the two halves of the firmware surface behave differently on this machine.
 
 Working theory was `Sure Start BIOS Settings Protection`; that was **wrong**. Turning it off changed
-nothing. The real cause:
+nothing. The setup password was the next suspect — **also wrong**:
 
 ```
 HP_BIOSPassword  Name="Setup Password"  IsSet=1
 ```
 
-A BIOS setup (administrator) password is set on this unit, so the firmware answers **Access Denied**
-to every setting change. That also explains why the method reports success while the operation does
-not happen.
+With a candidate password, all four combinations return the same `6`:
 
-Consequences for the app:
+| call | return |
+|---|---|
+| `Password = "<utf-16/>" + candidate` | 6 |
+| `Password = candidate` (plain) | 6 |
+| `Password = "<utf-16/>" + deliberately wrong` | 6 |
+| no `Password` argument | 6 |
 
-- Setting changes require that password: `Password = "<utf-16/>" + password` in the call. A blank or
-  omitted password is not "no password" — it is a failed authorization once one is set.
-- The password must never be persisted. If the UI asks for it, keep it in memory for the session and
-  send it to the broker only with the write that needs it.
-- Reading is unaffected, so the read-only half of the page works either way.
+A correct and a deliberately wrong password cannot produce identical results, so the credential is
+never consulted. It is not a password problem.
+
+The denial is **global**, not per setting: `Fan Always On`, `NumLock on at boot`, `Wake on Touch`,
+`Asset Tag` and `Ownership Tag` all return 6, including string settings that are not EC-backed.
+
+Conclusion: this unit's firmware refuses `HP_BIOSSettingInterface.SetBIOSSetting` for every setting
+from the OS, regardless of credentials. Reads work; the private performance-mode channel (`0x4C`)
+still writes. Unless the BIOS-side cause is found (Sure Start event pending, manufacturing lock,
+BIOS policy), the firmware-switch half of the UI must stay read-only.
 
 ## Current values and what a UI can trust
 
