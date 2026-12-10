@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>myFF · WinUI 3 界面重构待定方案（A / B / C）</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 20px 44px;
+    background: #141414; color: #ececec;
+    font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    display: flex; justify-content: center;
+  }
+  .wrap { width: min(100%, 840px); display: flex; flex-direction: column; gap: 16px; }
+  .header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .header h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  .header span { font-size: 12.5px; color: #9a9a9a; }
+
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tab {
+    border: 1px solid #333; background: #1e1e1e; color: #ddd;
+    padding: 8px 14px; border-radius: 7px; cursor: pointer; font: 600 13px inherit;
+    transition: all .15s;
+  }
+  .tab:hover { background: #282828; }
+  .tab[aria-pressed="true"] { background: #f7b32b; color: #18140d; border-color: #f7b32b; }
+  .theme-btn {
+    border: 1px solid #333; background: #1e1e1e; color: #aaa;
+    padding: 7px 12px; border-radius: 7px; cursor: pointer; font: 500 12.5px inherit;
+  }
+  .theme-btn:hover { color: #fff; background: #282828; }
+  .desc { font-size: 13.5px; color: #aaa; line-height: 1.6; margin: 0; }
+  .desc strong { color: #fff; }
+
+  /* WinUI 3 Mockup Window */
+  .stage { display: flex; justify-content: center; padding: 10px 0 6px; }
+  .win {
+    --w-bg: #202020; --w-mica: radial-gradient(120% 90% at 15% 0%, #2e261c 0%, #202020 55%, #1b1b1b 100%);
+    --w-card: rgba(255,255,255,0.055); --w-card-hover: rgba(255,255,255,0.09);
+    --w-card-active: rgba(247, 179, 43, 0.14); --w-stroke: rgba(255,255,255,0.085);
+    --w-text: #f3f3f3; --w-sub: #a8a8a8; --w-muted: #787878;
+    --w-accent: #f7b32b; --w-accent-fg: #18140d; --w-ok: #6ccb5f;
+    background: var(--w-mica); color: var(--w-text);
+    border: 1px solid rgba(255,255,255,0.13); border-radius: 10px;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.55); overflow: hidden;
+    user-select: none; width: 100%; max-width: 760px;
+  }
+  .win.light {
+    --w-bg: #f3f3f3; --w-mica: radial-gradient(120% 90% at 15% 0%, #f5efe6 0%, #f3f3f3 58%, #ebebeb 100%);
+    --w-card: rgba(255,255,255,0.82); --w-card-hover: rgba(255,255,255,0.98);
+    --w-card-active: rgba(0, 103, 192, 0.10); --w-stroke: rgba(0,0,0,0.075);
+    --w-text: #1b1b1b; --w-sub: #5c5c5c; --w-muted: #8a8a8a;
+    --w-accent: #0067c0; --w-accent-fg: #ffffff; --w-ok: #0f7b0f;
+    border-color: rgba(0,0,0,0.12); box-shadow: 0 18px 46px rgba(0,0,0,0.25);
+  }
+  .win.narrow { max-width: 390px; }
+
+  .tb { height: 40px; display: flex; align-items: center; padding: 0 10px 0 14px; gap: 8px; }
+  .tb-logo { width: 17px; height: 17px; color: var(--w-accent); flex: none; }
+  .tb-title { font-size: 12.5px; font-weight: 600; color: var(--w-text); }
+  .tb-pill {
+    font-size: 11.5px; color: var(--w-sub); background: var(--w-card); border: 1px solid var(--w-stroke);
+    padding: 3px 9px; border-radius: 99px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .tb-pill:hover { background: var(--w-card-hover); color: var(--w-text); }
+  .tb-spacer { flex: 1; }
+  .tb-icon {
+    width: 30px; height: 28px; border: 0; background: transparent; color: var(--w-sub);
+    border-radius: 5px; display: grid; place-items: center; cursor: pointer; font-size: 14px;
+  }
+  .tb-icon:hover { background: var(--w-card-hover); color: var(--w-text); }
+  .tb-cap { width: 34px; height: 28px; display: grid; place-items: center; color: var(--w-sub); font-size: 11px; }
+
+  .wcard {
+    background: var(--w-card); border: 1px solid var(--w-stroke); border-radius: 8px;
+    padding: 13px 15px; color: var(--w-text);
+  }
+  .label-sm { font-size: 11.5px; color: var(--w-sub); font-weight: 600; margin-bottom: 9px; display: flex; align-items: center; justify-content: space-between; }
+  .muted { color: var(--w-sub); font-size: 11.5px; }
+  .dot-ok { width: 7px; height: 7px; border-radius: 50%; background: var(--w-ok); display: inline-block; margin-right: 4px; }
+
+  .sw {
+    width: 40px; height: 20px; border-radius: 10px; border: 1px solid var(--w-muted);
+    background: transparent; position: relative; cursor: pointer; flex: none; padding: 0;
+  }
+  .sw::after {
+    content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--w-sub);
+    position: absolute; top: 3px; left: 3px; transition: transform .15s, background .15s;
+  }
+  .sw[aria-checked="true"] { background: var(--w-accent); border-color: var(--w-accent); }
+  .sw[aria-checked="true"]::after { background: var(--w-accent-fg); transform: translateX(20px); }
+
+  /* Plan A: Bento */
+  .bento-body { padding: 6px 15px 15px; display: grid; grid-template-columns: 1.55fr 1fr; gap: 11px; position: relative; }
+  .mode-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .mode-tile {
+    border: 1px solid var(--w-stroke); background: var(--w-card); border-radius: 7px;
+    padding: 11px 10px; text-align: left; cursor: pointer; color: var(--w-text);
+    display: flex; flex-direction: column; gap: 5px; transition: all .12s;
+  }
+  .mode-tile:hover { background: var(--w-card-hover); }
+  .mode-tile.active { border-color: var(--w-accent); background: var(--w-card-active); }
+  .mode-tile .m-name { font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; }
+  .mode-tile .m-sub { font-size: 11px; color: var(--w-sub); }
+  .mode-tile.active .m-name { color: var(--w-accent); }
+  .right-col { display: flex; flex-direction: column; gap: 11px; }
+  .bat-big { display: flex; align-items: baseline; justify-content: space-between; }
+  .bat-pct { font-size: 30px; font-weight: 700; line-height: 1; }
+  .bar-track { height: 6px; border-radius: 99px; background: rgba(128,128,128,0.22); overflow: hidden; margin: 10px 0 8px; }
+  .bar-fill { height: 100%; border-radius: 99px; background: var(--w-ok); width: 85%; }
+  .tp-card { cursor: pointer; display: flex; align-items: center; gap: 11px; transition: background .12s; }
+  .tp-card:hover { background: var(--w-card-hover); }
+  .tp-pad {
+    width: 46px; height: 34px; border-radius: 5px; border: 1.5px solid var(--w-muted);
+    position: relative; flex: none; background: rgba(128,128,128,0.08);
+  }
+  .tp-pad::before, .tp-pad::after {
+    content: ""; position: absolute; top: 4px; bottom: 4px; width: 3px; border-radius: 2px;
+    background: var(--w-muted); transition: background .15s, box-shadow .15s;
+  }
+  .tp-pad::before { left: 3px; }
+  .tp-pad::after { right: 3px; }
+  .tp-pad.on::before, .tp-pad.on::after { background: var(--w-accent); box-shadow: 0 0 6px var(--w-accent); }
+
+  .flyout {
+    display: none; position: absolute; right: 15px; top: 4px; width: 260px; z-index: 5;
+    background: var(--w-bg); border: 1px solid var(--w-stroke); border-radius: 8px;
+    padding: 12px 13px; box-shadow: 0 14px 32px rgba(0,0,0,0.48);
+  }
+  .flyout.open { display: block; }
+  .fly-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--w-stroke); font-size: 12px; }
+  .fly-row:last-child { border-bottom: 0; padding-bottom: 0; }
+
+  /* Plan B: Quick Panel */
+  .quick-body { padding: 4px 13px 13px; display: flex; flex-direction: column; gap: 10px; }
+  .q-status { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px; }
+  .q-hero { display: flex; flex-direction: column; gap: 10px; }
+  .q-hero-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .q-mode-big { font-size: 19px; font-weight: 700; color: var(--w-accent); }
+  .q-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .q-pill {
+    border: 1px solid var(--w-stroke); background: var(--w-card); color: var(--w-text);
+    border-radius: 6px; padding: 8px 4px; font: 600 12px inherit; cursor: pointer; text-align: center;
+  }
+  .q-pill:hover { background: var(--w-card-hover); }
+  .q-pill.active { background: var(--w-accent); color: var(--w-accent-fg); border-color: var(--w-accent); }
+  .q-toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .q-tile {
+    border: 1px solid var(--w-stroke); background: var(--w-card); border-radius: 8px;
+    padding: 12px; cursor: pointer; text-align: left; color: var(--w-text);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .q-tile.on { background: var(--w-card-active); border-color: var(--w-accent); }
+  .q-tile-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; }
+  .q-foot { display: flex; justify-content: space-between; font-size: 11px; color: var(--w-sub); padding: 2px 3px 0; }
+
+  /* Plan C: Split Workbench */
+  .split-body { display: grid; grid-template-columns: 220px 1fr; min-height: 365px; border-top: 1px solid var(--w-stroke); }
+  .side { background: rgba(0,0,0,0.14); padding: 14px; border-right: 1px solid var(--w-stroke); display: flex; flex-direction: column; gap: 12px; }
+  .win.light .side { background: rgba(0,0,0,0.03); }
+  .side-model { font-size: 14.5px; font-weight: 700; line-height: 1.25; }
+  .side-kv { display: flex; flex-direction: column; gap: 6px; margin-top: auto; padding-top: 9px; border-top: 1px solid var(--w-stroke); font-size: 11.5px; color: var(--w-sub); }
+  .side-kv div { display: flex; justify-content: space-between; gap: 6px; }
+  .side-kv b { color: var(--w-text); font-weight: 600; }
+  .main-pane { padding: 13px 16px 15px; display: flex; flex-direction: column; gap: 12px; }
+  .subtabs { display: flex; gap: 16px; border-bottom: 1px solid var(--w-stroke); padding-bottom: 7px; }
+  .subtab {
+    border: 0; background: transparent; color: var(--w-sub); font: 600 13px inherit;
+    cursor: pointer; padding: 2px 0 6px; position: relative;
+  }
+  .subtab.active { color: var(--w-text); }
+  .subtab.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -8px; height: 2px; background: var(--w-accent); border-radius: 2px; }
+  .c-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+  .hint { font-size: 12px; color: #7a7a7a; text-align: center; }
+  @media (max-width: 600px) {
+    .bento-body, .split-body { grid-template-columns: 1fr; }
+    .side { border-right: 0; border-bottom: 1px solid var(--w-stroke); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <h1>myFF · WinUI 3 界面重构待定方案</h1>
+    <span>所有控件均支持点击交互（切模式 / 开关 / Flyout / 浅色预览）</span>
+  </div>
+
+  <div class="toolbar">
+    <div class="tabs" role="tablist">
+      <button class="tab" data-plan="A" aria-pressed="true">方案 A · 控制中心 Bento</button>
+      <button class="tab" data-plan="B" aria-pressed="false">方案 B · 迷你灵动面板</button>
+      <button class="tab" data-plan="C" aria-pressed="false">方案 C · 双栏硬件工作台</button>
+    </div>
+    <button class="theme-btn" id="themeBtn">切换浅色预览</button>
+  </div>
+
+  <p class="desc" id="planDesc">
+    <strong>方案 A（控制中心 Bento，760×440 一屏零滚动）</strong>：把高频操作放到主视觉（左侧 2×3 性能磁贴，右侧电池仪表盘 + 触控板示意图开关）；低频设备详情与系统设置收进标题栏药丸和齿轮 Flyout，画面干净利落。
+  </p>
+
+  <!-- PLAN A -->
+  <div class="stage" id="viewA">
+    <div class="win" data-win>
+      <div class="tb">
+        <svg class="tb-logo" viewBox="0 0 24 24"><path fill="currentColor" d="M3 10h2v4H3zM7 6h2v12H7zM11 6h2v12h-2zM15 10h2v4h-2z" transform="skewX(-19) translate(4.1 0)"/></svg>
+        <span class="tb-title">myFF</span>
+        <button class="tb-pill" id="aInfoBtn" title="点击查看设备与 BIOS 详情">OmniBook Ultra Flip 14 · 32 GB ▾</button>
+        <span class="tb-spacer"></span>
+        <button class="tb-icon" id="aGearBtn" title="系统与固件设置">⚙</button>
+        <span class="tb-cap">—</span><span class="tb-cap">✕</span>
+      </div>
+      <div class="bento-body">
+        <div class="wcard">
+          <div class="label-sm"><span>性能模式</span><span class="muted">本机不支持「安静」</span></div>
+          <div class="mode-grid" data-mode-group>
+            <button class="mode-tile" data-m="性能"><span class="m-name">性能 <span>⚡</span></span><span class="m-sub">满载释放</span></button>
+            <button class="mode-tile" data-m="均衡"><span class="m-name">均衡 <span>⚖</span></span><span class="m-sub">日常推荐</span></button>
+            <button class="mode-tile" data-m="凉爽"><span class="m-name">凉爽 <span>❄</span></span><span class="m-sub">优先降温</span></button>
+            <button class="mode-tile" data-m="节能"><span class="m-name">节能 <span>🍃</span></span><span class="m-sub">延长续航</span></button>
+            <button class="mode-tile active" data-m="智能感应"><span class="m-name">智能感应 <span>✦</span></span><span class="m-sub">自动调度</span></button>
+            <button class="mode-tile" data-m="静音"><span class="m-name">静音 <span>🔇</span></span><span class="m-sub">低噪运行</span></button>
+          </div>
+        </div>
+        <div class="right-col">
+          <div class="wcard">
+            <div class="label-sm"><span><span class="dot-ok"></span>已接通电源</span><span class="muted">循环 94 次</span></div>
+            <div class="bat-big"><span class="bat-pct">100%</span><span class="muted">健康度 85%</span></div>
+            <div class="bar-track"><div class="bar-fill"></div></div>
+            <div class="muted">满充 54.5 / 设计 64.0 Wh</div>
+          </div>
+          <div class="wcard tp-card" id="aTpCard">
+            <div class="tp-pad on" id="aTpPad"></div>
+            <div style="flex:1;min-width:0">
+              <div style="font-size:13px;font-weight:600">触控板边缘手势</div>
+              <div class="muted">左右滑调亮度与音量</div>
+            </div>
+            <button class="sw" id="aTpSw" aria-checked="true" aria-label="触控板边缘手势"></button>
+          </div>
+        </div>
+
+        <div class="flyout" id="aFlyout">
+          <div style="font-size:12.5px;font-weight:600;margin-bottom:6px" id="aFlyTitle">系统与固件</div>
+          <div id="aFlyBody"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PLAN B -->
+  <div class="stage" id="viewB" style="display:none">
+    <div class="win narrow" data-win>
+      <div class="tb">
+        <svg class="tb-logo" viewBox="0 0 24 24"><path fill="currentColor" d="M3 10h2v4H3zM7 6h2v12H7zM11 6h2v12h-2zM15 10h2v4h-2z" transform="skewX(-19) translate(4.1 0)"/></svg>
+        <span class="tb-title">myFF</span>
+        <span class="tb-spacer"></span>
+        <span class="tb-cap">—</span><span class="tb-cap">✕</span>
+      </div>
+      <div class="quick-body">
+        <div class="wcard q-status">
+          <div>
+            <div style="font-size:13px;font-weight:600"><span class="dot-ok"></span>100% · 已接通电源</div>
+            <div class="muted">54.5 / 64.0 Wh (85%) · 94 次循环</div>
+          </div>
+          <div style="font-size:11px;color:var(--w-sub);text-align:right">Ultra 7 258V<br>32 GB</div>
+        </div>
+
+        <div class="wcard q-hero">
+          <div class="q-hero-top">
+            <div>
+              <div class="muted" style="font-size:11px">当前性能模式</div>
+              <div class="q-mode-big" id="bModeName">智能感应</div>
+            </div>
+            <span class="muted" id="bModeDesc">根据负载自动平衡功耗与温控</span>
+          </div>
+          <div class="q-pills" data-mode-group>
+            <button class="q-pill" data-m="性能">性能</button>
+            <button class="q-pill" data-m="均衡">均衡</button>
+            <button class="q-pill" data-m="凉爽">凉爽</button>
+            <button class="q-pill" data-m="节能">节能</button>
+            <button class="q-pill active" data-m="智能感应">智能感应</button>
+            <button class="q-pill" data-m="静音">静音</button>
+          </div>
+        </div>
+
+        <div class="q-toggles">
+          <button class="q-tile on" id="bTpTile">
+            <div class="q-tile-head"><span>边缘手势</span><span id="bTpState">开</span></div>
+            <div class="muted">左右滑调亮度/音量</div>
+          </button>
+          <button class="q-tile on" id="bStartTile">
+            <div class="q-tile-head"><span>后台自启</span><span id="bStartState">开</span></div>
+            <div class="muted">登录启动提权进程</div>
+          </button>
+        </div>
+
+        <div class="q-foot">
+          <span>风扇常转：已关闭（只读）</span>
+          <span>BIOS W75 01.05.00 · v0.2</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PLAN C -->
+  <div class="stage" id="viewC" style="display:none">
+    <div class="win" data-win>
+      <div class="tb">
+        <svg class="tb-logo" viewBox="0 0 24 24"><path fill="currentColor" d="M3 10h2v4H3zM7 6h2v12H7zM11 6h2v12h-2zM15 10h2v4h-2z" transform="skewX(-19) translate(4.1 0)"/></svg>
+        <span class="tb-title">myFF</span>
+        <span class="tb-spacer"></span>
+        <span class="tb-cap">—</span><span class="tb-cap">✕</span>
+      </div>
+      <div class="split-body">
+        <aside class="side">
+          <div>
+            <div class="muted" style="font-size:10.5px;margin-bottom:3px">HP OMNIBOOK</div>
+            <div class="side-model">Ultra Flip 14-fh0xxx</div>
+          </div>
+          <div class="wcard" style="padding:10px 12px">
+            <div class="bat-big"><span style="font-size:23px;font-weight:700">100%</span><span class="muted">已供电</span></div>
+            <div class="bar-track" style="margin:7px 0 5px"><div class="bar-fill"></div></div>
+            <div class="muted" style="font-size:11px">54.5 / 64.0 Wh · 85% 健康</div>
+            <div class="muted" style="font-size:11px">循环 94 次</div>
+          </div>
+          <div class="side-kv">
+            <div><span>处理器</span><b>Ultra 7 258V</b></div>
+            <div><span>内存</span><b>32 GB</b></div>
+            <div><span>BIOS</span><b>W75 01.05.00</b></div>
+            <div><span>序列号</span><b>5CD4•••X8Q</b></div>
+          </div>
+        </aside>
+        <main class="main-pane">
+          <div class="subtabs">
+            <button class="subtab active" data-ctab="ctrl">硬件控制</button>
+            <button class="subtab" data-ctab="sys">固件与系统</button>
+          </div>
+          <div id="cCtrl" style="display:flex;flex-direction:column;gap:11px">
+            <div>
+              <div class="label-sm"><span>性能模式</span><span class="muted">实时写入 BIOS 0x4C 通道</span></div>
+              <div class="mode-grid" data-mode-group>
+                <button class="mode-tile" data-m="性能"><span class="m-name">性能</span><span class="m-sub">满载释放</span></button>
+                <button class="mode-tile" data-m="均衡"><span class="m-name">均衡</span><span class="m-sub">日常推荐</span></button>
+                <button class="mode-tile" data-m="凉爽"><span class="m-name">凉爽</span><span class="m-sub">优先降温</span></button>
+                <button class="mode-tile" data-m="节能"><span class="m-name">节能</span><span class="m-sub">延长续航</span></button>
+                <button class="mode-tile active" data-m="智能感应"><span class="m-name">智能感应</span><span class="m-sub">自动调度</span></button>
+                <button class="mode-tile" data-m="静音"><span class="m-name">静音</span><span class="m-sub">低噪运行</span></button>
+              </div>
+            </div>
+            <div class="wcard tp-card" id="cTpCard">
+              <div class="tp-pad on" id="cTpPad"></div>
+              <div style="flex:1">
+                <div style="font-size:13px;font-weight:600">触控板边缘手势</div>
+                <div class="muted">单指从左右边缘滑动调节亮度与音量（直连 \\.\SYNTP）</div>
+              </div>
+              <button class="sw" id="cTpSw" aria-checked="true" aria-label="触控板边缘手势"></button>
+            </div>
+          </div>
+          <div id="cSys" style="display:none;flex-direction:column;gap:9px">
+            <div class="wcard c-row">
+              <div><div style="font-size:13px;font-weight:600">开机启动后台服务</div><div class="muted">仅启动 NativeAOT 提权 Broker（6 MB 内存）</div></div>
+              <button class="sw" id="cStartSw" aria-checked="true" aria-label="开机启动"></button>
+            </div>
+            <div class="wcard c-row">
+              <div><div style="font-size:13px;font-weight:600">风扇常转</div><div class="muted">BIOS 只读（本机拒绝 OS 侧写入）</div></div>
+              <span class="muted" style="font-weight:600">已关闭</span>
+            </div>
+            <div class="wcard c-row">
+              <div><div style="font-size:13px;font-weight:600">键盘背光超时</div><div class="muted">固件不上报当前值</div></div>
+              <span class="muted">未上报</span>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <p class="hint">提示：在方案 A 中可点击标题栏药丸与右上角 ⚙ 齿轮预览 Flyout 弹窗；在方案 C 中可切换「硬件控制 / 固件与系统」。</p>
+</div>
+
+<script>
+const planDescs = {
+  A: '<strong>方案 A（控制中心 Bento，760×440 一屏零滚动）</strong>：把高频操作放到主视觉（左侧 2×3 性能磁贴，右侧电池仪表盘 + 触控板示意图开关）；低频设备详情与系统设置收进标题栏药丸和齿轮 Flyout，画面干净利落。',
+  B: '<strong>方案 B（迷你灵动面板，390×430 紧凑悬浮盒）</strong>：效仿 Windows 11 快捷设置，极致精简。打开即切性能档位或边缘手势，底部两块高亮快捷瓷砖，用完即走、零滚动、零多余信息。',
+  C: '<strong>方案 C（双栏硬件工作台，780×420 经典双栏）</strong>：左侧固定展示机身身份、电池健康与硬件参数；右侧用「硬件控制 / 固件与系统」分页，结构规整，未来若打通更多 BIOS 写入项扩展性最好。'
+};
+const modeInfo = {
+  '性能': '最大化功耗与风扇转速，全力释放',
+  '均衡': '性能与噪音折中，适合日常办公',
+  '凉爽': '主动拉高散热策略，降低机身表面温度',
+  '节能': '限制峰值功耗，优先延长离电续航',
+  '智能感应': '根据负载自动平衡功耗与温控',
+  '静音': '严格压低风扇噪音，轻载优先'
+};
+
+let light = false, flyMode = null;
+
+function showPlan(p) {
+  document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-pressed', String(t.dataset.plan === p)));
+  ['A','B','C'].forEach(k => document.getElementById('view'+k).style.display = k === p ? 'flex' : 'none');
+  document.getElementById('planDesc').innerHTML = planDescs[p];
+}
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => showPlan(t.dataset.plan)));
+
+document.getElementById('themeBtn').addEventListener('click', () => {
+  light = !light;
+  document.querySelectorAll('[data-win]').forEach(w => w.classList.toggle('light', light));
+  document.getElementById('themeBtn').textContent = light ? '切换深色预览' : '切换浅色预览';
+});
+
+document.querySelectorAll('[data-mode-group] button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const m = btn.dataset.m;
+    document.querySelectorAll('[data-mode-group] button').forEach(b => b.classList.toggle('active', b.dataset.m === m));
+    document.getElementById('bModeName').textContent = m;
+    document.getElementById('bModeDesc').textContent = modeInfo[m] || '';
+  });
+});
+
+function toggleTp() {
+  const sw = document.getElementById('aTpSw');
+  const next = sw.getAttribute('aria-checked') !== 'true';
+  [sw, document.getElementById('cTpSw')].forEach(el => el.setAttribute('aria-checked', String(next)));
+  [document.getElementById('aTpPad'), document.getElementById('cTpPad')].forEach(el => el.classList.toggle('on', next));
+  document.getElementById('bTpTile').classList.toggle('on', next);
+  document.getElementById('bTpState').textContent = next ? '开' : '关';
+}
+document.getElementById('aTpCard').addEventListener('click', toggleTp);
+document.getElementById('cTpCard').addEventListener('click', toggleTp);
+document.getElementById('bTpTile').addEventListener('click', toggleTp);
+
+function toggleStart() {
+  const tile = document.getElementById('bStartTile');
+  const next = !tile.classList.contains('on');
+  tile.classList.toggle('on', next);
+  document.getElementById('bStartState').textContent = next ? '开' : '关';
+  document.getElementById('cStartSw').setAttribute('aria-checked', String(next));
+}
+document.getElementById('bStartTile').addEventListener('click', toggleStart);
+document.getElementById('cStartSw').addEventListener('click', toggleStart);
+
+const fly = document.getElementById('aFlyout');
+function toggleFly(kind) {
+  if (flyMode === kind && fly.classList.contains('open')) { fly.classList.remove('open'); flyMode = null; return; }
+  flyMode = kind;
+  if (kind === 'info') {
+    document.getElementById('aFlyTitle').textContent = '硬件与固件信息';
+    document.getElementById('aFlyBody').innerHTML =
+      '<div class="fly-row"><span class="muted">机型</span><span>OmniBook Ultra Flip 14</span></div>' +
+      '<div class="fly-row"><span class="muted">处理器</span><span>Core Ultra 7 258V</span></div>' +
+      '<div class="fly-row"><span class="muted">内存</span><span>32 GB</span></div>' +
+      '<div class="fly-row"><span class="muted">BIOS</span><span>W75 Ver. 01.05.00</span></div>' +
+      '<div class="fly-row"><span class="muted">序列号</span><span>5CD4•••X8Q</span></div>';
+  } else {
+    document.getElementById('aFlyTitle').textContent = '系统与只读状态';
+    document.getElementById('aFlyBody').innerHTML =
+      '<div class="fly-row"><span>开机启动 Broker</span><span style="color:var(--w-accent);font-weight:600">已开启</span></div>' +
+      '<div class="fly-row"><span class="muted">风扇常转（只读）</span><span>已关闭</span></div>' +
+      '<div class="fly-row"><span class="muted">背光超时（只读）</span><span>未上报</span></div>' +
+      '<div class="fly-row"><span class="muted">版本</span><span>myFF 0.2.0 · 协议文档</span></div>';
+  }
+  fly.classList.add('open');
+}
+document.getElementById('aInfoBtn').addEventListener('click', e => { e.stopPropagation(); toggleFly('info'); });
+document.getElementById('aGearBtn').addEventListener('click', e => { e.stopPropagation(); toggleFly('gear'); });
+document.getElementById('viewA').addEventListener('click', () => fly.classList.remove('open'));
+
+document.querySelectorAll('.subtab').forEach(st => st.addEventListener('click', () => {
+  document.querySelectorAll('.subtab').forEach(x => x.classList.toggle('active', x === st));
+  document.getElementById('cCtrl').style.display = st.dataset.ctab === 'ctrl' ? 'flex' : 'none';
+  document.getElementById('cSys').style.display = st.dataset.ctab === 'sys' ? 'flex' : 'none';
+}));
+</script>
+</body>
+</html>
