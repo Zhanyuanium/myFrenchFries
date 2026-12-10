@@ -18,7 +18,8 @@ public sealed record BrokerRequest(
     [property: JsonPropertyName("command")] string Command,
     [property: JsonPropertyName("mode")] int? Mode = null,
     [property: JsonPropertyName("name")] string? Name = null,
-    [property: JsonPropertyName("value")] string? Value = null);
+    [property: JsonPropertyName("value")] string? Value = null,
+    [property: JsonPropertyName("password")] string? Password = null);
 
 public sealed record BrokerSettingDto(
     [property: JsonPropertyName("name")] string Name,

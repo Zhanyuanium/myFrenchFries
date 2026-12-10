@@ -10,7 +10,7 @@ public interface IFirmwareGateway
     FirmwareResult<PerfMode[]> ReadSupportedModes();
     FirmwareResult<bool> SetMode(PerfMode mode);
     IReadOnlyList<FirmwareSetting> GetSettings();
-    FirmwareResult<bool> SetSetting(string name, string value);
+    FirmwareResult<bool> SetSetting(string name, string value, string? password = null);
 }
 
 /// <summary>Direct WMI access. Only usable with an administrator token.</summary>
@@ -55,9 +55,9 @@ public sealed class DirectFirmwareGateway : IFirmwareGateway, IDisposable
         return list;
     }
 
-    public FirmwareResult<bool> SetSetting(string name, string value)
+    public FirmwareResult<bool> SetSetting(string name, string value, string? password = null)
     {
-        var result = _firmware.Set(name, value);
+        var result = _firmware.Set(name, value, password);
         if (result.Ok && _settings.TryGetValue(name, out var existing))
             _settings[name] = existing with { CurrentValue = value };
         return result;

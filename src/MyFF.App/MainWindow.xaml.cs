@@ -29,6 +29,7 @@ public sealed partial class MainWindow : Window
     private PerfMode? _currentMode;
     private bool _suppressModeChange;
     private bool _suppressToggleWrite;
+    private string? _biosPassword;
 
     public MainWindow()
     {
@@ -216,13 +217,13 @@ public sealed partial class MainWindow : Window
         _suppressModeChange = false;
     }
 
-    private void OnFanAlwaysOnToggled(object sender, RoutedEventArgs e)
+    private async void OnFanAlwaysOnToggled(object sender, RoutedEventArgs e)
     {
         if (_suppressToggleWrite || _firmware is null)
             return;
 
         var value = FanAlwaysOnSwitch.IsOn ? "Enable" : "Disable";
-        var result = _firmware.SetSetting("Fan Always On", value);
+        var result = await WriteSettingAsync("Fan Always On", value);
         if (result.Ok)
             return;
 
@@ -234,15 +235,15 @@ public sealed partial class MainWindow : Window
         ShowWriteFailure("风扇常转", result.ReturnCode);
     }
 
-    private void OnBacklightTimeoutChanged(object sender, SelectionChangedEventArgs e)
+    private async void OnBacklightTimeoutChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_firmware is null || BacklightTimeoutBox.SelectedItem is not ComboBoxItem item)
+        if (_suppressToggleWrite || _firmware is null || BacklightTimeoutBox.SelectedItem is not ComboBoxItem item)
             return;
 
         if (item.Tag is not string raw)
             return;
 
-        var result = _firmware.SetSetting("Keyboard Backlight Timeout", raw);
+        var result = await WriteSettingAsync("Keyboard Backlight Timeout", raw);
         if (result.Ok)
             return;
 
@@ -252,10 +253,63 @@ public sealed partial class MainWindow : Window
         ShowWriteFailure("键盘背光超时", result.ReturnCode);
     }
 
+    /// <summary>
+    /// Writes a named setting, asking for the BIOS setup password the first time the firmware says
+    /// Access Denied (return code 6). The password lives in memory for this session only.
+    /// </summary>
+    private async Task<FirmwareResult<bool>> WriteSettingAsync(string name, string value)
+    {
+        if (_firmware is null)
+            return FirmwareResult<bool>.Failure(BrokerResponse.RoundTripError, "no firmware gateway");
+
+        var attempt = _firmware.SetSetting(name, value, _biosPassword);
+        if (attempt.Ok || attempt.ReturnCode != 6)
+            return attempt;
+
+        var password = await AskBiosPasswordAsync();
+        if (password is null)
+            return attempt;
+
+        _biosPassword = password;
+        return _firmware.SetSetting(name, value, _biosPassword);
+    }
+
+    private async Task<string?> AskBiosPasswordAsync()
+    {
+        var box = new PasswordBox
+        {
+            PlaceholderText = "BIOS Setup 密码",
+            PasswordRevealMode = PasswordRevealMode.Peek,
+        };
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = "需要 BIOS Setup 密码",
+            Content = new StackPanel
+            {
+                Spacing = 8,
+                Children =
+                {
+                    new TextBlock { Text = "这台机器的固件要求管理员密码才能修改设置。密码只保留在本次运行中，不写入磁盘。", TextWrapping = TextWrapping.Wrap },
+                    box,
+                },
+            },
+            PrimaryButtonText = "确定",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+
+        var result = await dialog.ShowAsync();
+        return result == ContentDialogResult.Primary && box.Password.Length > 0 ? box.Password : null;
+    }
+
     private void ShowWriteFailure(string setting, uint returnCode)
     {
         FirmwareErrorBar.Title = "固件拒绝写入";
-        FirmwareErrorBar.Message = $"「{setting}」写入失败，返回码 {returnCode}。";
+        FirmwareErrorBar.Message = returnCode == 6
+            ? $"「{setting}」写入被固件拒绝（返回码 6，Access Denied）：需要 BIOS Setup 密码或密码不正确。"
+            : $"「{setting}」写入失败，返回码 {returnCode}。";
         FirmwareErrorBar.IsOpen = true;
     }
 

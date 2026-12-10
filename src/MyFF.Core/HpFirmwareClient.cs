@@ -81,7 +81,7 @@ public sealed class HpFirmwareClient : IDisposable
         return list;
     }
 
-    public FirmwareResult<bool> Set(string name, string value, string password = "")
+    public FirmwareResult<bool> Set(string name, string value, string? password = null)
     {
         try
         {
@@ -96,7 +96,8 @@ public sealed class HpFirmwareClient : IDisposable
                 // drops the [out] Return value.
                 using var inParams = iface.GetMethodParameters("SetBIOSSetting");
                 inParams["Name"] = name;
-                inParams["Password"] = password;
+                // The BIOS expects credentials with an encoding marker; an empty string is not "no password".
+                inParams["Password"] = string.IsNullOrEmpty(password) ? string.Empty : "<utf-16/>" + password;
                 inParams["Value"] = value;
                 using var outParams = iface.InvokeMethod("SetBIOSSetting", inParams, null);
 

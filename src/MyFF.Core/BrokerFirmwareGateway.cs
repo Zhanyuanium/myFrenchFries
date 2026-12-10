@@ -75,9 +75,9 @@ public sealed class BrokerFirmwareGateway : IFirmwareGateway
             .ToArray();
     }
 
-    public FirmwareResult<bool> SetSetting(string name, string value)
+    public FirmwareResult<bool> SetSetting(string name, string value, string? password = null)
     {
-        var response = Call(new BrokerRequest(BrokerCommands.SetSetting, Name: name, Value: value));
+        var response = Call(new BrokerRequest(BrokerCommands.SetSetting, Name: name, Value: value, Password: password));
         return response is { Ok: true }
             ? FirmwareResult<bool>.Success(true)
             : FirmwareResult<bool>.Failure(response?.ReturnCode ?? BrokerResponse.RoundTripError, response?.Error);

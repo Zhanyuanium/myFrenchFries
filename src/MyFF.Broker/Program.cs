@@ -140,7 +140,7 @@ internal static class Program
                     if (string.IsNullOrWhiteSpace(request.Name) || request.Value is null)
                         return BrokerResponse.Failure("missing name or value");
 
-                    var result = gateway.SetSetting(request.Name, request.Value);
+                    var result = gateway.SetSetting(request.Name, request.Value, request.Password);
                     return result.Ok
                         ? new BrokerResponse(true)
                         : BrokerResponse.Failure(result.Error ?? "set setting failed", result.ReturnCode);
