@@ -1,0 +1,13 @@
+# .NET / WinUI build output
+bin/
+obj/
+*.user
+*.suo
+
+# Visual Studio / Rider
+.vs/
+.idea/
+
+# Local scratch
+scratch/
+*.log
