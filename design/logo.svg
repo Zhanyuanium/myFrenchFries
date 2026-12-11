@@ -1,29 +1,31 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
   <defs>
-    <linearGradient id="fry" x1="0" y1="8" x2="0" y2="54" gradientUnits="userSpaceOnUse">
+    <linearGradient id="fry" x1="0" y1="7" x2="0" y2="56" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#FFF5A8"/>
       <stop offset="68%" stop-color="#FFD036"/>
       <stop offset="92%" stop-color="#F59E0B"/>
       <stop offset="100%" stop-color="#C26A06"/>
     </linearGradient>
-    <linearGradient id="boxL" x1="0" y1="54" x2="0" y2="92" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FF5272"/>
-      <stop offset="100%" stop-color="#F43F5E"/>
+    <linearGradient id="boxL" x1="0" y1="56" x2="0" y2="93" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F22929"/>
+      <stop offset="100%" stop-color="#D91B1B"/>
     </linearGradient>
-    <linearGradient id="boxR" x1="0" y1="54" x2="0" y2="92" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#E11D48"/>
-      <stop offset="100%" stop-color="#BE123C"/>
+    <linearGradient id="boxR" x1="0" y1="56" x2="0" y2="93" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C41414"/>
+      <stop offset="100%" stop-color="#9E0D0D"/>
     </linearGradient>
   </defs>
   <g transform="skewX(-17) translate(15.3, 0)">
-    <!-- Four slender Spectre-inspired fries, centered around x=50 -->
-    <rect x="31.3" y="8"  width="5.2" height="50" fill="url(#fry)"/>
-    <rect x="42.0" y="34" width="5.2" height="24" fill="url(#fry)"/>
-    <rect x="52.7" y="34" width="5.2" height="24" fill="url(#fry)"/>
-    <rect x="63.4" y="34" width="5.2" height="24" fill="url(#fry)"/>
-    <!-- Mathematically aligned faceted red box: horizontal top (y=54) & bottom (y=92), split along x=50 (strictly parallel to fries) -->
-    <polygon points="22,54 50,54 50,92 28,92" fill="url(#boxL)"/>
-    <polygon points="50,54 78,54 72,92 50,92" fill="url(#boxR)"/>
-    <line x1="22" y1="54.7" x2="78" y2="54.7" stroke="#FFE4E6" stroke-width="1.4" opacity="0.65"/>
+    <!-- Original slender Spectre-proportioned fries: y=7..93, outer edges x=31.3 and x=68.6 -->
+    <rect x="31.3" y="7"  width="5.2" height="53" fill="url(#fry)"/>
+    <rect x="42.0" y="38" width="5.2" height="22" fill="url(#fry)"/>
+    <rect x="52.7" y="38" width="5.2" height="22" fill="url(#fry)"/>
+    <rect x="63.4" y="38" width="5.2" height="22" fill="url(#fry)"/>
+    <!-- True red faceted box: y=56..93 (bottom aligns with 3rd fry bottom y=93; bottom corners x=31.3, 68.6 lie on outer fry edges; seam x=49.95 strictly parallel to fries) -->
+    <polygon points="24.3,56 49.95,56 49.95,93 31.3,93" fill="url(#boxL)"/>
+    <polygon points="49.95,56 75.6,56 68.6,93 49.95,93" fill="url(#boxR)"/>
+    <!-- Wider top lip band strictly collinear with box side edges (y=56..59.2, dx=0.61) -->
+    <polygon points="24.3,56 49.95,56 49.95,59.2 24.91,59.2" fill="#FF6B6B"/>
+    <polygon points="49.95,56 75.6,56 74.99,59.2 49.95,59.2" fill="#E53935"/>
   </g>
 </svg>

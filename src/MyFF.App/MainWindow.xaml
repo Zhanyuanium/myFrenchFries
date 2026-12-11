@@ -40,13 +40,14 @@
                                     <TranslateTransform X="15.3" Y="0" />
                                 </TransformGroup>
                             </Canvas.RenderTransform>
-                            <Rectangle Canvas.Left="31.3" Canvas.Top="8"  Width="5.2" Height="50" Fill="#FFD036" />
-                            <Rectangle Canvas.Left="42.0" Canvas.Top="34" Width="5.2" Height="24" Fill="#FFD036" />
-                            <Rectangle Canvas.Left="52.7" Canvas.Top="34" Width="5.2" Height="24" Fill="#FF9800" />
-                            <Rectangle Canvas.Left="63.4" Canvas.Top="34" Width="5.2" Height="24" Fill="#FF9800" />
-                            <Polygon Points="22,54 50,54 50,92 28,92" Fill="#FF5272" />
-                            <Polygon Points="50,54 78,54 72,92 50,92" Fill="#E11D48" />
-                            <Line X1="22" Y1="54.7" X2="78" Y2="54.7" Stroke="#FFE4E6" StrokeThickness="1.4" Opacity="0.65" />
+                            <Rectangle Canvas.Left="31.3" Canvas.Top="7"  Width="5.2" Height="53" Fill="#FFD036" />
+                            <Rectangle Canvas.Left="42.0" Canvas.Top="38" Width="5.2" Height="22" Fill="#FFD036" />
+                            <Rectangle Canvas.Left="52.7" Canvas.Top="38" Width="5.2" Height="22" Fill="#FF9800" />
+                            <Rectangle Canvas.Left="63.4" Canvas.Top="38" Width="5.2" Height="22" Fill="#FF9800" />
+                            <Polygon Points="24.3,56 49.95,56 49.95,93 31.3,93" Fill="#F22929" />
+                            <Polygon Points="49.95,56 75.6,56 68.6,93 49.95,93" Fill="#C41414" />
+                            <Polygon Points="24.3,56 49.95,56 49.95,59.2 24.91,59.2" Fill="#FF6B6B" />
+                            <Polygon Points="49.95,56 75.6,56 74.99,59.2 49.95,59.2" Fill="#E53935" />
                         </Canvas>
                     </Viewbox>
                     <TextBlock Text="myFF" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
