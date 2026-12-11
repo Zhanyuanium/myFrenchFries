@@ -53,3 +53,8 @@ tools/   one-off probes used to establish the protocol
   control disabled; never substitute a weaker action behind the user's back.
 - No background service unless a privilege boundary forces one.
 - No network access.
+
+## Author & License
+
+- Author: **浪迹星海@Zhanyuanium**
+- License: [GNU AGPL v3](LICENSE)

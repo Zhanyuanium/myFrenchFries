@@ -8,6 +8,7 @@ public readonly record struct DeviceInfo(
     string Model,
     string BiosVersion,
     string SerialNumber,
+    string RawSerialNumber,
     string Cpu,
     uint TotalMemoryMb);
 
@@ -26,7 +27,7 @@ public static class DeviceInfoReader
         var mem = new MemoryStatusEx { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
         uint memMb = GlobalMemoryStatusEx(ref mem) ? (uint)Math.Round(mem.TotalPhys / 1048576.0) : 0;
 
-        return new DeviceInfo(model, bios, MaskSerial(serial), cpu, memMb);
+        return new DeviceInfo(model, bios, MaskSerial(serial), serial, cpu, memMb);
     }
 
     public static string MaskSerial(string serial) =>

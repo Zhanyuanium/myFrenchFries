@@ -6,6 +6,8 @@
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <RootNamespace>MyFF.App</RootNamespace>
     <AssemblyName>myFF</AssemblyName>
+    <Authors>浪迹星海@Zhanyuanium</Authors>
+    <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\myff.ico</ApplicationIcon>
     <Platforms>x64;ARM64</Platforms>

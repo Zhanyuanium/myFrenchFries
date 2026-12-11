@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using MyFF.Core;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
 using Windows.Security.Credentials.UI;
 
@@ -21,14 +22,9 @@ public sealed partial class MainWindow : Window
 
     private static readonly HashSet<string> CommonBiosNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Fan Always On",
-        "Keyboard Backlight Timeout",
-        "Adaptive Battery Extender",
-        "Launch Hotkeys without Fn Keypress",
-        "Wake when Lid is Opened",
-        "Power On When Lid is Opened",
-        "Integrated Camera",
-        "Fast Boot",
+        "Fan Always On", "Keyboard Backlight Timeout", "Adaptive Battery Extender",
+        "Launch Hotkeys without Fn Keypress", "Wake when Lid is Opened",
+        "Power On When Lid is Opened", "Integrated Camera", "Fast Boot",
     };
 
     private static readonly Dictionary<string, (string Title, string Desc)> KnownLabels = new(StringComparer.OrdinalIgnoreCase)
@@ -46,10 +42,8 @@ public sealed partial class MainWindow : Window
     private readonly Dictionary<PerfMode, (Button Btn, TextBlock Title)> _modeTiles = new();
     private List<BiosEntry> _allBios = [];
     private PerfMode? _currentMode;
-    private bool _suppressEvents;
-    private bool _setupPasswordRequired;
-    private bool _biosLoaded;
-    private bool _dangerUnlocked;
+    private string _maskedSerial = "—", _rawSerial = string.Empty;
+    private bool _serialRevealed, _suppressEvents, _setupPasswordRequired, _biosLoaded, _dangerUnlocked;
     private string? _biosPassword;
 
     public MainWindow()
@@ -81,14 +75,22 @@ public sealed partial class MainWindow : Window
             scale = dpi == 0 ? 1.0 : dpi / 96.0;
         }
 
+        // ResizeClient sets the exact inner client area so non-client borders never clip bottom rows.
         var w = (int)Math.Round(790 * scale);
-        var h = (int)Math.Round(470 * scale);
-        AppWindow.Resize(new SizeInt32(w, h));
+        var h = (int)Math.Round(460 * scale);
+        AppWindow.ResizeClient(new SizeInt32(w, h));
+
+        if (AppWindow.Presenter is OverlappedPresenter p)
+        {
+            p.PreferredMinimumWidth = (int)Math.Round(700 * scale);
+            p.PreferredMinimumHeight = (int)Math.Round(420 * scale);
+        }
 
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        var sz = AppWindow.Size;
         AppWindow.Move(new PointInt32(
-            area.X + Math.Max(0, (area.Width - w) / 2),
-            area.Y + Math.Max(0, (area.Height - h) / 2)));
+            area.X + Math.Max(0, (area.Width - sz.Width) / 2),
+            area.Y + Math.Max(0, (area.Height - sz.Height) / 2)));
     }
 
     private async Task LoadAllAsync()
@@ -127,7 +129,25 @@ public sealed partial class MainWindow : Window
                       .Trim();
         SpecRam.Text = info.TotalMemoryMb > 0 ? $"{(int)Math.Ceiling(info.TotalMemoryMb / 1024.0)} GB" : "—";
         SpecBios.Text = string.IsNullOrWhiteSpace(info.BiosVersion) ? "—" : info.BiosVersion.Replace("Ver.", "").Trim();
-        SpecSerial.Text = string.IsNullOrWhiteSpace(info.SerialNumber) ? "—" : info.SerialNumber;
+
+        _rawSerial = info.RawSerialNumber;
+        _maskedSerial = string.IsNullOrWhiteSpace(info.SerialNumber) ? "—" : info.SerialNumber;
+        SpecSerial.Text = _maskedSerial;
+        SpecSerialBtn.IsEnabled = !string.IsNullOrEmpty(_rawSerial);
+    }
+
+    private async void OnSerialClicked(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_rawSerial)) return;
+
+        var pkg = new DataPackage();
+        pkg.SetText(_rawSerial);
+        Clipboard.SetContent(pkg);
+
+        _serialRevealed = !_serialRevealed;
+        SpecSerial.Text = "已复制";
+        await Task.Delay(900);
+        SpecSerial.Text = _serialRevealed ? _rawSerial : _maskedSerial;
     }
 
     private void ApplyBattery(BatterySnapshot bat)
@@ -168,6 +188,7 @@ public sealed partial class MainWindow : Window
     {
         _suppressEvents = true;
         BrokerBar.IsOpen = !snap.Ok;
+        UpdateBanners();
         _setupPasswordRequired = snap.SetupPasswordSet;
         BuildModeGrid(snap);
 
@@ -216,12 +237,13 @@ public sealed partial class MainWindow : Window
 
     private void UpdateModeSelection()
     {
-        var accentBorder = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
-        var accentText = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"];
-        var defaultBorder = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"];
-        var defaultText = (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"];
-        var defaultBg = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"];
-        var activeBg = (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"];
+        var res = Application.Current.Resources;
+        var accentBorder = (Brush)res["AccentFillColorDefaultBrush"];
+        var accentText = (Brush)res["AccentTextFillColorPrimaryBrush"];
+        var defaultBorder = (Brush)res["CardStrokeColorDefaultBrush"];
+        var defaultText = (Brush)res["TextFillColorPrimaryBrush"];
+        var defaultBg = (Brush)res["CardBackgroundFillColorDefaultBrush"];
+        var activeBg = (Brush)res["SubtleFillColorSecondaryBrush"];
 
         foreach (var (mode, (btn, title)) in _modeTiles)
         {
@@ -266,11 +288,7 @@ public sealed partial class MainWindow : Window
         BiosLoadingRing.IsActive = false;
         BiosLoadingRing.Visibility = Visibility.Collapsed;
 
-        int writable = _allBios.Count(x => !x.IsReadOnly);
-        int dangerous = _allBios.Count(x => x.IsDangerous);
         BiosSearchBox.PlaceholderText = $"筛选 BIOS 设置（共 {_allBios.Count} 项）";
-        BiosStatsText.Text = $"共 {_allBios.Count} 项 · {writable} 项可写 · {dangerous} 项高危受保护";
-
         RenderBiosCategories(BiosSearchBox.Text);
     }
 
@@ -293,41 +311,43 @@ public sealed partial class MainWindow : Window
                 (KnownLabels.TryGetValue(x.Name, out var lb) && lb.Title.Contains(q, StringComparison.OrdinalIgnoreCase))).ToList()
             : _allBios;
 
-        var groups = new List<(string Header, bool DefaultOpen, bool IsDangerGroup, List<BiosEntry> Items)>();
+        var groups = new List<(string Header, bool Open, bool Danger, List<BiosEntry> Items)>();
 
         var common = filtered.Where(x => CommonBiosNames.Contains(x.Name) && !x.IsDangerous).ToList();
         if (common.Count > 0)
             groups.Add(($"常用固件设置（{common.Count}）", true, false, common));
 
         var danger = filtered.Where(x => x.IsDangerous).ToList();
-        var rest = filtered.Where(x => !CommonBiosNames.Contains(x.Name) && !x.IsDangerous)
-            .GroupBy(x => NormalizeCategory(x.Path))
-            .OrderBy(g => g.Key);
-
-        foreach (var g in rest)
+        foreach (var g in filtered.Where(x => !CommonBiosNames.Contains(x.Name) && !x.IsDangerous)
+            .GroupBy(x => NormalizeCategory(x.Path)).OrderBy(g => g.Key))
             groups.Add(($"{g.Key}（{g.Count()}）", hasQuery, false, g.ToList()));
 
         if (danger.Count > 0)
         {
-            var tag = _dangerUnlocked ? "已通过 Windows Hello 解锁" : "默认只读 · 需 Windows Hello 解锁";
+            var tag = _dangerUnlocked ? "已解锁" : "需 Windows Hello 解锁";
             groups.Add(($"高危与不可逆设置（{danger.Count} · {tag}）", hasQuery || _dangerUnlocked, true, danger));
         }
+
+        var res = Application.Current.Resources;
+        var cardStyle = (Style)res["Card"];
+        var titleStyle = (Style)res["CardTitle"];
+        var descStyle = (Style)res["CardDescription"];
+        var mutedStyle = (Style)res["Muted"];
 
         foreach (var (header, open, isDanger, items) in groups)
         {
             var stack = new StackPanel { Spacing = 6 };
             foreach (var entry in items)
-                stack.Children.Add(BuildBiosRow(entry, isDanger));
+                stack.Children.Add(BuildBiosRow(entry, isDanger, cardStyle, titleStyle, descStyle, mutedStyle));
 
-            var exp = new Expander
+            BiosCategoriesPanel.Children.Add(new Expander
             {
                 Header = header,
                 IsExpanded = open,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Content = stack,
-            };
-            BiosCategoriesPanel.Children.Add(exp);
+            });
         }
     }
 
@@ -346,12 +366,8 @@ public sealed partial class MainWindow : Window
         };
     }
 
-    private UIElement BuildBiosRow(BiosEntry entry, bool isDanger)
+    private UIElement BuildBiosRow(BiosEntry entry, bool isDanger, Style cardStyle, Style titleStyle, Style descStyle, Style mutedStyle)
     {
-        var cardStyle = (Style)Application.Current.Resources["Card"];
-        var titleStyle = (Style)Application.Current.Resources["CardTitle"];
-        var descStyle = (Style)Application.Current.Resources["CardDescription"];
-
         var hasLabel = KnownLabels.TryGetValue(entry.Name, out var known);
         var titleText = hasLabel ? known.Title : entry.Name;
         var descText = hasLabel
@@ -382,9 +398,7 @@ public sealed partial class MainWindow : Window
             var offVal = entry.PossibleValues.First(v => v.StartsWith("Disable", StringComparison.OrdinalIgnoreCase));
             var sw = new ToggleSwitch
             {
-                OnContent = "",
-                OffContent = "",
-                MinWidth = 0,
+                OnContent = "", OffContent = "", MinWidth = 0,
                 IsOn = string.Equals(entry.CurrentValue, onVal, StringComparison.OrdinalIgnoreCase),
                 IsEnabled = canEdit,
             };
@@ -393,12 +407,9 @@ public sealed partial class MainWindow : Window
             {
                 if (localSuppress) return;
                 var target = sw.IsOn;
-                var newVal = target ? onVal : offVal;
-                if (!await WriteBiosEntryAsync(entry, newVal))
+                if (!await WriteBiosEntryAsync(entry, target ? onVal : offVal))
                 {
-                    localSuppress = true;
-                    sw.IsOn = !target;
-                    localSuppress = false;
+                    localSuppress = true; sw.IsOn = !target; localSuppress = false;
                 }
             };
             control = sw;
@@ -410,10 +421,8 @@ public sealed partial class MainWindow : Window
             for (int i = 0; i < entry.PossibleValues.Length; i++)
             {
                 var raw = entry.PossibleValues[i];
-                var disp = FormatOptionLabel(entry.Name, raw);
-                cb.Items.Add(new ComboBoxItem { Content = disp, Tag = raw });
-                if (string.Equals(raw, entry.CurrentValue, StringComparison.OrdinalIgnoreCase))
-                    curIdx = i;
+                cb.Items.Add(new ComboBoxItem { Content = FormatOptionLabel(entry.Name, raw), Tag = raw });
+                if (string.Equals(raw, entry.CurrentValue, StringComparison.OrdinalIgnoreCase)) curIdx = i;
             }
             cb.SelectedIndex = curIdx;
             int prevIdx = curIdx;
@@ -422,17 +431,8 @@ public sealed partial class MainWindow : Window
             {
                 if (localSuppress || cb.SelectedIndex < 0 || cb.SelectedIndex == prevIdx) return;
                 var idx = cb.SelectedIndex;
-                var raw = entry.PossibleValues[idx];
-                if (await WriteBiosEntryAsync(entry, raw))
-                {
-                    prevIdx = idx;
-                }
-                else
-                {
-                    localSuppress = true;
-                    cb.SelectedIndex = prevIdx;
-                    localSuppress = false;
-                }
+                if (await WriteBiosEntryAsync(entry, entry.PossibleValues[idx])) prevIdx = idx;
+                else { localSuppress = true; cb.SelectedIndex = prevIdx; localSuppress = false; }
             };
             control = cb;
         }
@@ -441,10 +441,8 @@ public sealed partial class MainWindow : Window
             control = new TextBlock
             {
                 Text = string.IsNullOrWhiteSpace(entry.CurrentValue) ? "—" : entry.CurrentValue,
-                Style = (Style)Application.Current.Resources["Muted"],
-                VerticalAlignment = VerticalAlignment.Center,
-                MaxWidth = 160,
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                Style = mutedStyle, VerticalAlignment = VerticalAlignment.Center,
+                MaxWidth = 160, TextTrimming = TextTrimming.CharacterEllipsis,
             };
         }
 
@@ -455,17 +453,14 @@ public sealed partial class MainWindow : Window
 
         Grid.SetColumn(control, 1);
         grid.Children.Add(control);
-
         return new Border { Style = cardStyle, Padding = new Thickness(12, 9, 12, 9), Child = grid };
     }
 
     private static string FormatOptionLabel(string name, string raw)
     {
         if (string.Equals(name, "Keyboard Backlight Timeout", StringComparison.OrdinalIgnoreCase))
-        {
             foreach (var (label, fw) in BrokerReply.BacklightTimeouts)
                 if (string.Equals(fw, raw, StringComparison.OrdinalIgnoreCase)) return label;
-        }
         return raw;
     }
 
@@ -479,6 +474,7 @@ public sealed partial class MainWindow : Window
         {
             ErrorBar.IsOpen = false;
             RebootBar.IsOpen = true;
+            UpdateBanners();
             var idx = _allBios.IndexOf(entry);
             if (idx >= 0) _allBios[idx] = entry with { CurrentValue = newValue };
             return true;
@@ -523,6 +519,7 @@ public sealed partial class MainWindow : Window
                 HelloIcon.Glyph = "\uE785";
                 HelloText.Text = "重新锁定";
                 ErrorBar.IsOpen = false;
+                UpdateBanners();
                 RenderBiosCategories(BiosSearchBox.Text);
             }
             else if (result != UserConsentVerificationResult.Canceled)
@@ -545,7 +542,7 @@ public sealed partial class MainWindow : Window
         UpdateModeSelection();
 
         var res = await Task.Run(() => BrokerClient.SetMode(mode));
-        if (res.Ok) { ErrorBar.IsOpen = false; return; }
+        if (res.Ok) { ErrorBar.IsOpen = false; UpdateBanners(); return; }
 
         _currentMode = prev;
         UpdateModeSelection();
@@ -559,7 +556,7 @@ public sealed partial class MainWindow : Window
         UpdateTouchpadVisual(target);
 
         var err = await Task.Run(() => TouchpadGestureClient.SetEnabled(target));
-        if (err == 0) { ErrorBar.IsOpen = false; return; }
+        if (err == 0) { ErrorBar.IsOpen = false; UpdateBanners(); return; }
 
         _suppressEvents = true;
         TouchpadGestureSwitch.IsOn = !target;
@@ -573,7 +570,7 @@ public sealed partial class MainWindow : Window
         if (_suppressEvents) return;
         var target = StartupSwitch.IsOn;
         var res = await Task.Run(() => BrokerClient.SetStartup(target));
-        if (res.Ok) { ErrorBar.IsOpen = false; return; }
+        if (res.Ok) { ErrorBar.IsOpen = false; UpdateBanners(); return; }
 
         _suppressEvents = true;
         StartupSwitch.IsOn = !target;
@@ -628,23 +625,18 @@ public sealed partial class MainWindow : Window
         return _biosPassword;
     }
 
-    private void OnDocsClicked(object sender, RoutedEventArgs e)
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            var doc = Path.Combine(dir.FullName, "docs", "bios-protocol.md");
-            if (File.Exists(doc))
-            {
-                Process.Start(new ProcessStartInfo { FileName = doc, UseShellExecute = true });
-                return;
-            }
-        }
-    }
+    private void OnBannerClosed(InfoBar sender, InfoBarClosedEventArgs args) => UpdateBanners();
+
+    private void UpdateBanners() =>
+        BannerStack.Visibility = BrokerBar.IsOpen || RebootBar.IsOpen || ErrorBar.IsOpen
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
     private void ShowError(string title, string message)
     {
         ErrorBar.Title = title;
         ErrorBar.Message = message;
         ErrorBar.IsOpen = true;
+        UpdateBanners();
     }
 }

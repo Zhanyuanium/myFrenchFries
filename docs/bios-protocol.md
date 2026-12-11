@@ -1,7 +1,9 @@
-# HP BIOS private WMI channel — verified on this machine
+# HP BIOS private WMI channel — reference measurements
 
-Target: HP OmniBook Ultra Flip Laptop 14-fh0xxx (BIOS W75 Ver.01.05.00, Build 24WW2REZ603),
-32 GB / Intel Core Ultra 7 258V / Samsung OLED / Synaptics SYNA3580 touchpad.
+> **Machine-specific reference:** All observations below were measured on an **HP OmniBook Ultra Flip
+> Laptop 14-fh0xxx (BIOS W75 Ver.01.05.00, Build 24WW2REZ603)** with Intel Core Ultra 7 258V, 32 GB
+> RAM, Samsung OLED, and Synaptics SYNA3580 touchpad. Other HP models or BIOS revisions may expose
+> different mode bitmaps or command types; do not assume identical values without probing.
 
 **Result: performance/thermal mode is fully reproducible without myHP**, over the HP BIOS
 command interface in `root\WMI`. Everything below was measured on the target, not inferred.

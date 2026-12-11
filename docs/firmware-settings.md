@@ -1,5 +1,9 @@
 # Named BIOS settings (`HP_BIOSSetting`)
 
+> **Machine-specific reference:** Setting counts (163 total, 70 writable, 93 read-only), exact
+> `PossibleValues`, and lock-out behavior below were measured on an **HP OmniBook Ultra Flip Laptop
+> 14-fh0xxx (BIOS W75 Ver.01.05.00)**. Other HP laptops or BIOS versions may differ.
+
 Companion to the private command channel in `bios-protocol.md`. Almost every firmware switch
 lives here, and the firmware **describes itself**, so no per-model dialect table is needed.
 
