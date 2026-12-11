@@ -4,6 +4,12 @@
 与 HP 官方应用的关系，和 **g-helper** 之于 MyASUS / 奥创中心一样：只保留固件能做、Windows
 做不到的事，其余全部砍掉。
 
+## 界面预览
+
+| 硬件控制 | 固件与系统 |
+|---|---|
+| ![硬件控制](docs/images/screenshot-control.png) | ![固件与系统](docs/images/screenshot-firmware.png) |
+
 ## 为什么
 
 官方应用实测 **占盘 623 MB / 5646 个文件**，空载 **4 个进程共 598 MB**，而它的主体是商城、

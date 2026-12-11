@@ -20,6 +20,9 @@ public sealed partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hwnd);
 
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
     private static readonly HashSet<string> CommonBiosNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "Fan Always On", "Keyboard Backlight Timeout", "Adaptive Battery Extender",
@@ -62,11 +65,22 @@ public sealed partial class MainWindow : Window
         if (File.Exists(iconPath))
             AppWindow.SetIcon(iconPath);
 
+        ApplyInitialBounds();
+
         VersionText.Text = "1.0.0";
         _ = LoadAllAsync();
     }
 
-    public void ApplyInitialBounds()
+    public void BringToForeground()
+    {
+        if (AppWindow.Presenter is OverlappedPresenter p && p.State == OverlappedPresenterState.Minimized)
+            p.Restore();
+
+        Activate();
+        SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
+    }
+
+    private void ApplyInitialBounds()
     {
         var scale = Content?.XamlRoot?.RasterizationScale ?? 0;
         if (scale <= 0)

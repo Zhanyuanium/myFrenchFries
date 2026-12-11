@@ -6,6 +6,12 @@ firmware can do and Windows cannot, drop the storefront.
 
 中文说明见 [README.zh-CN.md](README.zh-CN.md)。
 
+## Screenshots
+
+| Hardware Control | Firmware & System |
+|---|---|
+| ![Hardware Control](docs/images/screenshot-control.png) | ![Firmware & System](docs/images/screenshot-firmware.png) |
+
 ## Why
 
 The OEM app measures **623 MB on disk / 5646 files** and **598 MB resident across 4 processes**
