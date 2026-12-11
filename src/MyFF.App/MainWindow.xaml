@@ -40,14 +40,14 @@
                                     <TranslateTransform X="15.3" Y="0" />
                                 </TransformGroup>
                             </Canvas.RenderTransform>
-                            <Rectangle Canvas.Left="31.3" Canvas.Top="7"  Width="5.2" Height="53" Fill="#FFD036" />
-                            <Rectangle Canvas.Left="42.0" Canvas.Top="38" Width="5.2" Height="22" Fill="#FFD036" />
-                            <Rectangle Canvas.Left="52.7" Canvas.Top="38" Width="5.2" Height="22" Fill="#FF9800" />
-                            <Rectangle Canvas.Left="63.4" Canvas.Top="38" Width="5.2" Height="22" Fill="#FF9800" />
-                            <Polygon Points="24.3,56 49.95,56 49.95,93 31.3,93" Fill="#F22929" />
-                            <Polygon Points="49.95,56 75.6,56 68.6,93 49.95,93" Fill="#C41414" />
-                            <Polygon Points="24.3,56 49.95,56 49.95,59.2 24.91,59.2" Fill="#FF6B6B" />
-                            <Polygon Points="49.95,56 75.6,56 74.99,59.2 49.95,59.2" Fill="#E53935" />
+                            <Rectangle Canvas.Left="31.8" Canvas.Top="7"  Width="5.2" Height="53" Fill="#FFD036" />
+                            <Rectangle Canvas.Left="42.2" Canvas.Top="38" Width="5.2" Height="22" Fill="#FFD036" />
+                            <Rectangle Canvas.Left="52.6" Canvas.Top="38" Width="5.2" Height="22" Fill="#FF9800" />
+                            <Rectangle Canvas.Left="63.0" Canvas.Top="38" Width="5.2" Height="22" Fill="#FF9800" />
+                            <Polygon Points="21.4,56 50,56 50,93 31.8,93" Fill="#F22929" />
+                            <Polygon Points="50,56 78.6,56 68.2,93 50,93" Fill="#C41414" />
+                            <Polygon Points="21.4,56 50,56 50,59.4 22.36,59.4" Fill="#FFFFFF" />
+                            <Polygon Points="50,56 78.6,56 77.64,59.4 50,59.4" Fill="#D4D4D4" />
                         </Canvas>
                     </Viewbox>
                     <TextBlock Text="myFF" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
