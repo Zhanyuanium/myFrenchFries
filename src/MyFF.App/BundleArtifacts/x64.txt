@@ -1,1 +1,0 @@
-MainPackage=C:\Users\doubao\source\repos\myFrenchFries\src\MyFF.App\bin\x64\Release\net11.0-windows10.0.26100.0\win-x64\MyFF.App_1.0.0.0_x64.msix

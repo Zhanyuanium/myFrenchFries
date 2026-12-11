@@ -1,6 +1,7 @@
 # .NET / WinUI build output
 bin/
 obj/
+BundleArtifacts/
 *.user
 *.suo
 
