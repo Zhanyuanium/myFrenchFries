@@ -62,7 +62,7 @@ public sealed partial class MainWindow : Window
         if (File.Exists(iconPath))
             AppWindow.SetIcon(iconPath);
 
-        VersionText.Text = "0.2.0";
+        VersionText.Text = "1.0.0";
         _ = LoadAllAsync();
     }
 
@@ -624,6 +624,75 @@ public sealed partial class MainWindow : Window
 
         _biosPassword = box.Password;
         return _biosPassword;
+    }
+
+    private async void OnInstallBrokerClicked(object sender, RoutedEventArgs e)
+    {
+        var bundled = Path.Combine(AppContext.BaseDirectory, "MyFF.Broker.exe");
+        if (!File.Exists(bundled))
+        {
+            ShowError("缺少后台服务组件", "未在应用目录找到 MyFF.Broker.exe。");
+            return;
+        }
+
+        InstallBrokerBtn.IsEnabled = false;
+        try
+        {
+            var src = bundled.Replace("'", "''");
+            var script =
+                "$ErrorActionPreference='Stop';" +
+                "$dir=Join-Path $env:ProgramData 'myFF'; New-Item -ItemType Directory -Force -Path $dir|Out-Null;" +
+                "$dst=Join-Path $dir 'MyFF.Broker.exe';" +
+                "Stop-ScheduledTask -TaskName 'myFF Broker' -TaskPath '\\myFF\\' -ErrorAction SilentlyContinue;" +
+                "Get-Process MyFF.Broker -ErrorAction SilentlyContinue|Stop-Process -Force; Start-Sleep -Milliseconds 300;" +
+                $"Copy-Item -LiteralPath '{src}' -Destination $dst -Force;" +
+                "$u=[Security.Principal.WindowsIdentity]::GetCurrent().Name;" +
+                "$a=New-ScheduledTaskAction -Execute $dst;" +
+                "$t=New-ScheduledTaskTrigger -AtLogOn -User $u;" +
+                "$p=New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Highest;" +
+                "$s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero);" +
+                "Register-ScheduledTask -TaskName 'myFF Broker' -TaskPath '\\myFF\\' -Action $a -Trigger $t -Principal $p -Settings $s -Description 'myFF privileged broker' -Force|Out-Null;" +
+                "Start-ScheduledTask -TaskName 'myFF Broker' -TaskPath '\\myFF\\'";
+
+            var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
+            using var proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {encoded}",
+                Verb = "runas",
+                UseShellExecute = true,
+            });
+            if (proc is not null)
+                await proc.WaitForExitAsync();
+
+            for (int i = 0; i < 10; i++)
+            {
+                await Task.Delay(350);
+                var snap = await Task.Run(BrokerClient.GetSnapshot);
+                if (snap.Ok)
+                {
+                    ApplyBroker(snap);
+                    _biosLoaded = false;
+                    if (SystemPane.Visibility == Visibility.Visible)
+                        await LoadAllBiosAsync();
+                    return;
+                }
+            }
+
+            ShowError("后台服务未响应", "计划任务已尝试注册，但仍未能连接到后台服务。");
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            // User cancelled UAC prompt
+        }
+        catch (Exception ex)
+        {
+            ShowError("启用后台服务失败", ex.Message);
+        }
+        finally
+        {
+            InstallBrokerBtn.IsEnabled = true;
+        }
     }
 
     private void OnBannerClosed(InfoBar sender, InfoBarClosedEventArgs args) => UpdateBanners();

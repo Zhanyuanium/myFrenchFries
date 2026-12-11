@@ -120,7 +120,11 @@
             <!-- Collapses completely when all InfoBars are closed so no dead vertical gap appears -->
             <StackPanel x:Name="BannerStack" Grid.Row="1" Spacing="6" Visibility="Collapsed">
                 <InfoBar x:Name="BrokerBar" Severity="Warning" IsOpen="False" IsClosable="False"
-                         Title="后台服务未连接" Message="需要启动提权后台服务后才能读取与切换性能模式。" />
+                         Title="后台服务未连接" Message="需要启用提权后台服务后才能读取与切换性能模式及 BIOS 设置。">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="InstallBrokerBtn" Content="启用后台服务" Click="OnInstallBrokerClicked" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
                 <InfoBar x:Name="RebootBar" Severity="Informational" IsOpen="False" IsClosable="True"
                          Closed="OnBannerClosed"
                          Title="已写入 BIOS" Message="固件设置已保存，重启电脑后生效。">
