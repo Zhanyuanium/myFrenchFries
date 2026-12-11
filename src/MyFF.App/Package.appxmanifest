@@ -8,8 +8,7 @@
   <Identity
     Name="Zhanyuanium.myFrenchFries"
     Publisher="CN=Zhanyuanium"
-    Version="1.0.0.0"
-    ProcessorArchitecture="x64" />
+    Version="1.0.0.0" />
 
   <Properties>
     <DisplayName>myFF</DisplayName>
@@ -28,8 +27,8 @@
 
   <Applications>
     <Application Id="App"
-      Executable="myFF.exe"
-      EntryPoint="Windows.FullTrustApplication">
+      Executable="$targetnametoken$.exe"
+      EntryPoint="$targetentrypoint$">
       <uap:VisualElements
         DisplayName="myFF"
         Description="Minimal WinUI 3 hardware control panel for HP laptops"
