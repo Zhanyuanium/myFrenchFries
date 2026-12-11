@@ -40,13 +40,13 @@
                                     <TranslateTransform X="15.3" Y="0" />
                                 </TransformGroup>
                             </Canvas.RenderTransform>
-                            <Polygon Points="24,52 79,50 72,91 31,91" Fill="#881337" />
-                            <Rectangle Canvas.Left="31.3" Canvas.Top="8"  Width="5.2" Height="55" Fill="#FFD036" />
-                            <Rectangle Canvas.Left="42.0" Canvas.Top="34" Width="5.2" Height="29" Fill="#FFD036" />
-                            <Rectangle Canvas.Left="52.7" Canvas.Top="34" Width="5.2" Height="44" Fill="#FF9800" />
-                            <Rectangle Canvas.Left="63.4" Canvas.Top="34" Width="5.2" Height="29" Fill="#FF9800" />
-                            <Polygon Points="21.5,54.5 81,52.5 72,92 30.5,92" Fill="#FF5272" />
-                            <Polygon Points="51.2,53.5 81,52.5 72,92 50,92" Fill="#E11D48" />
+                            <Rectangle Canvas.Left="31.3" Canvas.Top="8"  Width="5.2" Height="50" Fill="#FFD036" />
+                            <Rectangle Canvas.Left="42.0" Canvas.Top="34" Width="5.2" Height="24" Fill="#FFD036" />
+                            <Rectangle Canvas.Left="52.7" Canvas.Top="34" Width="5.2" Height="24" Fill="#FF9800" />
+                            <Rectangle Canvas.Left="63.4" Canvas.Top="34" Width="5.2" Height="24" Fill="#FF9800" />
+                            <Polygon Points="22,54 50,54 50,92 28,92" Fill="#FF5272" />
+                            <Polygon Points="50,54 78,54 72,92 50,92" Fill="#E11D48" />
+                            <Line X1="22" Y1="54.7" X2="78" Y2="54.7" Stroke="#FFE4E6" StrokeThickness="1.4" Opacity="0.65" />
                         </Canvas>
                     </Viewbox>
                     <TextBlock Text="myFF" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -103,8 +103,8 @@
             </Grid>
         </Border>
 
-        <!-- Right control workspace (tight top spacing, zero hidden banner gap) -->
-        <Grid Grid.Column="1" Padding="18,4,18,14" RowSpacing="6">
+        <!-- Right control workspace: 0 bottom padding so ScrollViewer reaches flush to window bottom edge -->
+        <Grid Grid.Column="1" Padding="18,4,18,0" RowSpacing="6">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -131,7 +131,7 @@
             </StackPanel>
 
             <!-- Tab 1: Hardware Control -->
-            <StackPanel x:Name="ControlPane" Grid.Row="2" Spacing="14">
+            <StackPanel x:Name="ControlPane" Grid.Row="2" Spacing="14" Margin="0,0,0,14">
                 <StackPanel Spacing="8">
                     <Grid>
                         <TextBlock Text="性能模式" Style="{StaticResource SectionLabel}" />
@@ -220,7 +220,7 @@
                 </Grid>
 
                 <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel x:Name="BiosCategoriesPanel" Spacing="8" Padding="0,0,0,4">
+                    <StackPanel x:Name="BiosCategoriesPanel" Spacing="8" Padding="0,0,0,14">
                         <ProgressRing x:Name="BiosLoadingRing" IsActive="False" Width="24" Height="24" Margin="0,24,0,0" Visibility="Collapsed" />
                     </StackPanel>
                 </ScrollViewer>

@@ -136,18 +136,19 @@ public sealed partial class MainWindow : Window
         SpecSerialBtn.IsEnabled = !string.IsNullOrEmpty(_rawSerial);
     }
 
-    private async void OnSerialClicked(object sender, RoutedEventArgs e)
+    private void OnSerialClicked(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrEmpty(_rawSerial)) return;
 
-        var pkg = new DataPackage();
-        pkg.SetText(_rawSerial);
-        Clipboard.SetContent(pkg);
-
         _serialRevealed = !_serialRevealed;
-        SpecSerial.Text = "已复制";
-        await Task.Delay(900);
         SpecSerial.Text = _serialRevealed ? _rawSerial : _maskedSerial;
+
+        if (_serialRevealed)
+        {
+            var pkg = new DataPackage();
+            pkg.SetText(_rawSerial);
+            Clipboard.SetContent(pkg);
+        }
     }
 
     private void ApplyBattery(BatterySnapshot bat)
