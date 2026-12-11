@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.UI;
 using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -9,6 +10,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using MyFF.Core;
 using Windows.Graphics;
+using Windows.Security.Credentials.UI;
 
 namespace MyFF.App;
 
@@ -17,11 +19,37 @@ public sealed partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hwnd);
 
+    private static readonly HashSet<string> CommonBiosNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Fan Always On",
+        "Keyboard Backlight Timeout",
+        "Adaptive Battery Extender",
+        "Launch Hotkeys without Fn Keypress",
+        "Wake when Lid is Opened",
+        "Power On When Lid is Opened",
+        "Integrated Camera",
+        "Fast Boot",
+    };
+
+    private static readonly Dictionary<string, (string Title, string Desc)> KnownLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Fan Always On"] = ("风扇常转", "关闭时按温度自动控制，更改需重启生效"),
+        ["Keyboard Backlight Timeout"] = ("键盘背光超时", "无操作后自动熄灭背光，更改需重启生效"),
+        ["Adaptive Battery Extender"] = ("自适应电池延寿", "长期插电时智能保护电池寿命"),
+        ["Launch Hotkeys without Fn Keypress"] = ("免按 Fn 触发热键", "切换顶部功能键默认行为（热键 / F1-F12）"),
+        ["Wake when Lid is Opened"] = ("开盖唤醒", "睡眠状态下打开屏幕自动唤醒"),
+        ["Power On When Lid is Opened"] = ("开盖自动开机", "关机状态下打开屏幕自动开机"),
+        ["Integrated Camera"] = ("内置摄像头", "固件级启用或禁用内置摄像头"),
+        ["Fast Boot"] = ("快速启动", "缩短开机自检时间，排障进 BIOS 时可临时关闭"),
+    };
+
     private readonly Dictionary<PerfMode, (Button Btn, TextBlock Title)> _modeTiles = new();
+    private List<BiosEntry> _allBios = [];
     private PerfMode? _currentMode;
-    private int _backlightIndex = -1;
     private bool _suppressEvents;
     private bool _setupPasswordRequired;
+    private bool _biosLoaded;
+    private bool _dangerUnlocked;
     private string? _biosPassword;
 
     public MainWindow()
@@ -32,7 +60,7 @@ public sealed partial class MainWindow : Window
             SystemBackdrop = new MicaBackdrop { Kind = MicaKind.BaseAlt };
 
         ExtendsContentIntoTitleBar = true;
-        SetTitleBar(AppTitleBar);
+        SetTitleBar(DragRegion);
         AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
 
@@ -40,10 +68,7 @@ public sealed partial class MainWindow : Window
         if (File.Exists(iconPath))
             AppWindow.SetIcon(iconPath);
 
-        VersionText.Text = "myFF 0.2.0";
-        foreach (var (label, _) in BrokerReply.BacklightTimeouts)
-            BacklightTimeoutBox.Items.Add(new ComboBoxItem { Content = label });
-
+        VersionText.Text = "0.2.0";
         _ = LoadAllAsync();
     }
 
@@ -56,8 +81,8 @@ public sealed partial class MainWindow : Window
             scale = dpi == 0 ? 1.0 : dpi / 96.0;
         }
 
-        var w = (int)Math.Round(780 * scale);
-        var h = (int)Math.Round(450 * scale);
+        var w = (int)Math.Round(790 * scale);
+        var h = (int)Math.Round(470 * scale);
         AppWindow.Resize(new SizeInt32(w, h));
 
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
@@ -95,18 +120,15 @@ public sealed partial class MainWindow : Window
             DeviceName.Text = model;
         }
 
-        SpecCpu.Text = ShortCpu(info.Cpu);
+        SpecCpu.Text = string.IsNullOrWhiteSpace(info.Cpu)
+            ? "—"
+            : info.Cpu.Replace("Intel(R) Core(TM) ", "", StringComparison.OrdinalIgnoreCase)
+                      .Replace("Intel(R) ", "", StringComparison.OrdinalIgnoreCase)
+                      .Trim();
         SpecRam.Text = info.TotalMemoryMb > 0 ? $"{(int)Math.Ceiling(info.TotalMemoryMb / 1024.0)} GB" : "—";
         SpecBios.Text = string.IsNullOrWhiteSpace(info.BiosVersion) ? "—" : info.BiosVersion.Replace("Ver.", "").Trim();
         SpecSerial.Text = string.IsNullOrWhiteSpace(info.SerialNumber) ? "—" : info.SerialNumber;
     }
-
-    private static string ShortCpu(string cpu) =>
-        string.IsNullOrWhiteSpace(cpu)
-            ? "—"
-            : cpu.Replace("Intel(R) Core(TM) ", "", StringComparison.OrdinalIgnoreCase)
-                 .Replace("Intel(R) ", "", StringComparison.OrdinalIgnoreCase)
-                 .Trim();
 
     private void ApplyBattery(BatterySnapshot bat)
     {
@@ -146,20 +168,8 @@ public sealed partial class MainWindow : Window
     {
         _suppressEvents = true;
         BrokerBar.IsOpen = !snap.Ok;
-        BuildModeGrid(snap);
-
         _setupPasswordRequired = snap.SetupPasswordSet;
-
-        FanAlwaysOnSwitch.IsOn = snap.FanAlwaysOn == true;
-        FanAlwaysOnSwitch.IsEnabled = snap.Ok && snap.FanWritable;
-        if (!FanAlwaysOnSwitch.IsEnabled)
-            ToolTipService.SetToolTip(FanAlwaysOnSwitch, "本机固件不支持修改此设置");
-
-        BacklightTimeoutBox.IsEnabled = snap.Ok && snap.BacklightWritable;
-        _backlightIndex = snap.BacklightIndex is { } bi ? bi : -1;
-        BacklightTimeoutBox.SelectedIndex = _backlightIndex;
-        if (!BacklightTimeoutBox.IsEnabled)
-            ToolTipService.SetToolTip(BacklightTimeoutBox, "本机固件不支持修改此设置");
+        BuildModeGrid(snap);
 
         StartupSwitch.IsEnabled = snap.Ok && snap.StartupEnabled.HasValue;
         StartupSwitch.IsOn = snap.StartupEnabled == true;
@@ -187,17 +197,9 @@ public sealed partial class MainWindow : Window
         for (int i = 0; i < supported.Count; i++)
         {
             var mode = supported[i];
-            var title = new TextBlock { Text = PerfModes.DisplayName(mode), FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+            var title = new TextBlock { Text = PerfModes.DisplayName(mode), FontSize = 13, FontWeight = FontWeights.SemiBold };
             var sub = new TextBlock { Text = ModeHint(mode), Style = descStyle };
-            var panel = new StackPanel { Spacing = 3, Children = { title, sub } };
-
-            var btn = new Button
-            {
-                Style = tileStyle,
-                Content = panel,
-                Tag = mode,
-                IsEnabled = snap.Ok,
-            };
+            var btn = new Button { Style = tileStyle, Content = new StackPanel { Spacing = 3, Children = { title, sub } }, Tag = mode, IsEnabled = snap.Ok };
             AutomationProperties.SetAutomationId(btn, $"ModeBtn_{mode}");
             AutomationProperties.SetName(btn, PerfModes.DisplayName(mode));
             btn.Click += OnModeTileClicked;
@@ -243,11 +245,295 @@ public sealed partial class MainWindow : Window
         _ => "",
     };
 
-    private void OnNavChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    private async void OnNavChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
         var isSys = Equals(sender.SelectedItem?.Tag, "sys");
         ControlPane.Visibility = isSys ? Visibility.Collapsed : Visibility.Visible;
         SystemPane.Visibility = isSys ? Visibility.Visible : Visibility.Collapsed;
+
+        if (isSys && !_biosLoaded)
+            await LoadAllBiosAsync();
+    }
+
+    private async Task LoadAllBiosAsync()
+    {
+        _biosLoaded = true;
+        BiosLoadingRing.Visibility = Visibility.Visible;
+        BiosLoadingRing.IsActive = true;
+
+        _allBios = await Task.Run(BrokerClient.GetAllBiosSettings);
+
+        BiosLoadingRing.IsActive = false;
+        BiosLoadingRing.Visibility = Visibility.Collapsed;
+
+        int writable = _allBios.Count(x => !x.IsReadOnly);
+        int dangerous = _allBios.Count(x => x.IsDangerous);
+        BiosSearchBox.PlaceholderText = $"筛选 BIOS 设置（共 {_allBios.Count} 项）";
+        BiosStatsText.Text = $"共 {_allBios.Count} 项 · {writable} 项可写 · {dangerous} 项高危受保护";
+
+        RenderBiosCategories(BiosSearchBox.Text);
+    }
+
+    private void OnBiosSearchChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_biosLoaded)
+            RenderBiosCategories(BiosSearchBox.Text);
+    }
+
+    private void RenderBiosCategories(string? query)
+    {
+        BiosCategoriesPanel.Children.Clear();
+        var q = query?.Trim() ?? string.Empty;
+        var hasQuery = q.Length > 0;
+
+        var filtered = hasQuery
+            ? _allBios.Where(x =>
+                x.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                x.Path.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                (KnownLabels.TryGetValue(x.Name, out var lb) && lb.Title.Contains(q, StringComparison.OrdinalIgnoreCase))).ToList()
+            : _allBios;
+
+        var groups = new List<(string Header, bool DefaultOpen, bool IsDangerGroup, List<BiosEntry> Items)>();
+
+        var common = filtered.Where(x => CommonBiosNames.Contains(x.Name) && !x.IsDangerous).ToList();
+        if (common.Count > 0)
+            groups.Add(($"常用固件设置（{common.Count}）", true, false, common));
+
+        var danger = filtered.Where(x => x.IsDangerous).ToList();
+        var rest = filtered.Where(x => !CommonBiosNames.Contains(x.Name) && !x.IsDangerous)
+            .GroupBy(x => NormalizeCategory(x.Path))
+            .OrderBy(g => g.Key);
+
+        foreach (var g in rest)
+            groups.Add(($"{g.Key}（{g.Count()}）", hasQuery, false, g.ToList()));
+
+        if (danger.Count > 0)
+        {
+            var tag = _dangerUnlocked ? "已通过 Windows Hello 解锁" : "默认只读 · 需 Windows Hello 解锁";
+            groups.Add(($"高危与不可逆设置（{danger.Count} · {tag}）", hasQuery || _dangerUnlocked, true, danger));
+        }
+
+        foreach (var (header, open, isDanger, items) in groups)
+        {
+            var stack = new StackPanel { Spacing = 6 };
+            foreach (var entry in items)
+                stack.Children.Add(BuildBiosRow(entry, isDanger));
+
+            var exp = new Expander
+            {
+                Header = header,
+                IsExpanded = open,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Content = stack,
+            };
+            BiosCategoriesPanel.Children.Add(exp);
+        }
+    }
+
+    private static string NormalizeCategory(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return "其他";
+        var seg = path.Trim('\\').Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        return seg.Length == 0 ? "其他" : seg[0] switch
+        {
+            "Advanced" => seg.Length > 1 ? $"高级 · {seg[1]}" : "高级",
+            "Main" => "主板与系统信息",
+            "Security" => "安全",
+            "Boot Options" => "启动项",
+            "Power" => "电源",
+            _ => string.Join(" · ", seg),
+        };
+    }
+
+    private UIElement BuildBiosRow(BiosEntry entry, bool isDanger)
+    {
+        var cardStyle = (Style)Application.Current.Resources["Card"];
+        var titleStyle = (Style)Application.Current.Resources["CardTitle"];
+        var descStyle = (Style)Application.Current.Resources["CardDescription"];
+
+        var hasLabel = KnownLabels.TryGetValue(entry.Name, out var known);
+        var titleText = hasLabel ? known.Title : entry.Name;
+        var descText = hasLabel
+            ? known.Desc
+            : string.Join(" · ", new[]
+            {
+                entry.IsReadOnly ? "只读" : "可写",
+                entry.RequiresPhysicalPresence ? "下次开机需人工确认" : null,
+                isDanger && !entry.IsReadOnly && !_dangerUnlocked ? "高危受保护" : null,
+            }.Where(s => s is not null));
+
+        var canEdit = !entry.IsReadOnly && (!isDanger || _dangerUnlocked);
+
+        var grid = new Grid { ColumnSpacing = 12 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        left.Children.Add(new TextBlock { Text = titleText, Style = titleStyle, TextWrapping = TextWrapping.Wrap });
+        if (!string.IsNullOrEmpty(descText))
+            left.Children.Add(new TextBlock { Text = descText, Style = descStyle });
+        grid.Children.Add(left);
+
+        FrameworkElement control;
+        if (entry.IsBooleanToggle)
+        {
+            var onVal = entry.PossibleValues.First(v => v.StartsWith("Enable", StringComparison.OrdinalIgnoreCase));
+            var offVal = entry.PossibleValues.First(v => v.StartsWith("Disable", StringComparison.OrdinalIgnoreCase));
+            var sw = new ToggleSwitch
+            {
+                OnContent = "",
+                OffContent = "",
+                MinWidth = 0,
+                IsOn = string.Equals(entry.CurrentValue, onVal, StringComparison.OrdinalIgnoreCase),
+                IsEnabled = canEdit,
+            };
+            bool localSuppress = false;
+            sw.Toggled += async (_, _) =>
+            {
+                if (localSuppress) return;
+                var target = sw.IsOn;
+                var newVal = target ? onVal : offVal;
+                if (!await WriteBiosEntryAsync(entry, newVal))
+                {
+                    localSuppress = true;
+                    sw.IsOn = !target;
+                    localSuppress = false;
+                }
+            };
+            control = sw;
+        }
+        else if (entry.PossibleValues.Length > 1)
+        {
+            var cb = new ComboBox { MinWidth = 112, IsEnabled = canEdit, PlaceholderText = "—" };
+            int curIdx = -1;
+            for (int i = 0; i < entry.PossibleValues.Length; i++)
+            {
+                var raw = entry.PossibleValues[i];
+                var disp = FormatOptionLabel(entry.Name, raw);
+                cb.Items.Add(new ComboBoxItem { Content = disp, Tag = raw });
+                if (string.Equals(raw, entry.CurrentValue, StringComparison.OrdinalIgnoreCase))
+                    curIdx = i;
+            }
+            cb.SelectedIndex = curIdx;
+            int prevIdx = curIdx;
+            bool localSuppress = false;
+            cb.SelectionChanged += async (_, _) =>
+            {
+                if (localSuppress || cb.SelectedIndex < 0 || cb.SelectedIndex == prevIdx) return;
+                var idx = cb.SelectedIndex;
+                var raw = entry.PossibleValues[idx];
+                if (await WriteBiosEntryAsync(entry, raw))
+                {
+                    prevIdx = idx;
+                }
+                else
+                {
+                    localSuppress = true;
+                    cb.SelectedIndex = prevIdx;
+                    localSuppress = false;
+                }
+            };
+            control = cb;
+        }
+        else
+        {
+            control = new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(entry.CurrentValue) ? "—" : entry.CurrentValue,
+                Style = (Style)Application.Current.Resources["Muted"],
+                VerticalAlignment = VerticalAlignment.Center,
+                MaxWidth = 160,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+        }
+
+        if (!canEdit && !entry.IsReadOnly && isDanger)
+            ToolTipService.SetToolTip(control, "高危或不可逆设置，请先通过 Windows Hello 解锁");
+        else if (entry.IsReadOnly)
+            ToolTipService.SetToolTip(control, "固件只读项");
+
+        Grid.SetColumn(control, 1);
+        grid.Children.Add(control);
+
+        return new Border { Style = cardStyle, Padding = new Thickness(12, 9, 12, 9), Child = grid };
+    }
+
+    private static string FormatOptionLabel(string name, string raw)
+    {
+        if (string.Equals(name, "Keyboard Backlight Timeout", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var (label, fw) in BrokerReply.BacklightTimeouts)
+                if (string.Equals(fw, raw, StringComparison.OrdinalIgnoreCase)) return label;
+        }
+        return raw;
+    }
+
+    private async Task<bool> WriteBiosEntryAsync(BiosEntry entry, string newValue)
+    {
+        var pw = await EnsureBiosPasswordAsync();
+        if (pw is null) return false;
+
+        var res = await Task.Run(() => BrokerClient.SetBiosByName(entry.Name, newValue, pw));
+        if (res.Ok)
+        {
+            ErrorBar.IsOpen = false;
+            RebootBar.IsOpen = true;
+            var idx = _allBios.IndexOf(entry);
+            if (idx >= 0) _allBios[idx] = entry with { CurrentValue = newValue };
+            return true;
+        }
+
+        if (res.ReturnCode == 6)
+        {
+            _biosPassword = null;
+            ShowError("固件拒绝写入", $"「{entry.Name}」写入失败（返回码 6）：密码错误或已触发 3 次失败锁定，请核对密码或在重启后再试。");
+        }
+        else
+        {
+            ShowError("固件拒绝写入", $"「{entry.Name}」写入失败，返回码 {res.ReturnCode}。");
+        }
+        return false;
+    }
+
+    private async void OnHelloUnlockClicked(object sender, RoutedEventArgs e)
+    {
+        if (_dangerUnlocked)
+        {
+            _dangerUnlocked = false;
+            HelloIcon.Glyph = "\uE72E";
+            HelloText.Text = "解锁高危项";
+            RenderBiosCategories(BiosSearchBox.Text);
+            return;
+        }
+
+        try
+        {
+            var avail = await UserConsentVerifier.CheckAvailabilityAsync();
+            if (avail != UserConsentVerifierAvailability.Available)
+            {
+                ShowError("Windows Hello 不可用", $"本机未就绪 Windows Hello（状态：{avail}），高危与不可逆 BIOS 项保持只读保护。");
+                return;
+            }
+
+            var result = await UserConsentVerifier.RequestVerificationAsync("验证身份以解锁高危与不可逆 BIOS 设置");
+            if (result == UserConsentVerificationResult.Verified)
+            {
+                _dangerUnlocked = true;
+                HelloIcon.Glyph = "\uE785";
+                HelloText.Text = "重新锁定";
+                ErrorBar.IsOpen = false;
+                RenderBiosCategories(BiosSearchBox.Text);
+            }
+            else if (result != UserConsentVerificationResult.Canceled)
+            {
+                ShowError("身份验证未通过", $"Windows Hello 验证结果：{result}。");
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError("Windows Hello 调用失败", ex.Message);
+        }
     }
 
     private async void OnModeTileClicked(object sender, RoutedEventArgs e)
@@ -259,11 +545,7 @@ public sealed partial class MainWindow : Window
         UpdateModeSelection();
 
         var res = await Task.Run(() => BrokerClient.SetMode(mode));
-        if (res.Ok)
-        {
-            ErrorBar.IsOpen = false;
-            return;
-        }
+        if (res.Ok) { ErrorBar.IsOpen = false; return; }
 
         _currentMode = prev;
         UpdateModeSelection();
@@ -299,61 +581,6 @@ public sealed partial class MainWindow : Window
         ShowError("开机启动设置失败", $"更新计划任务失败，返回码 {res.ReturnCode}。");
     }
 
-    private async void OnFanAlwaysOnToggled(object sender, RoutedEventArgs e)
-    {
-        if (_suppressEvents) return;
-        var target = FanAlwaysOnSwitch.IsOn;
-        var pw = await EnsureBiosPasswordAsync();
-        if (pw is null)
-        {
-            _suppressEvents = true;
-            FanAlwaysOnSwitch.IsOn = !target;
-            _suppressEvents = false;
-            return;
-        }
-
-        var res = await Task.Run(() => BrokerClient.SetFanAlwaysOn(target, pw));
-        if (res.Ok)
-        {
-            ErrorBar.IsOpen = false;
-            RebootBar.IsOpen = true;
-            return;
-        }
-
-        HandleBiosWriteError("风扇常转", res.ReturnCode);
-        _suppressEvents = true;
-        FanAlwaysOnSwitch.IsOn = !target;
-        _suppressEvents = false;
-    }
-
-    private async void OnBacklightTimeoutChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_suppressEvents || BacklightTimeoutBox.SelectedIndex < 0 || BacklightTimeoutBox.SelectedIndex == _backlightIndex) return;
-        var idx = (byte)BacklightTimeoutBox.SelectedIndex;
-        var pw = await EnsureBiosPasswordAsync();
-        if (pw is null)
-        {
-            _suppressEvents = true;
-            BacklightTimeoutBox.SelectedIndex = _backlightIndex;
-            _suppressEvents = false;
-            return;
-        }
-
-        var res = await Task.Run(() => BrokerClient.SetBacklightTimeout(idx, pw));
-        if (res.Ok)
-        {
-            _backlightIndex = idx;
-            ErrorBar.IsOpen = false;
-            RebootBar.IsOpen = true;
-            return;
-        }
-
-        HandleBiosWriteError("键盘背光超时", res.ReturnCode);
-        _suppressEvents = true;
-        BacklightTimeoutBox.SelectedIndex = _backlightIndex;
-        _suppressEvents = false;
-    }
-
     private async void OnRebootClicked(object sender, RoutedEventArgs e)
     {
         var dialog = new ContentDialog
@@ -369,10 +596,6 @@ public sealed partial class MainWindow : Window
             Process.Start(new ProcessStartInfo { FileName = "shutdown.exe", Arguments = "/r /t 0", CreateNoWindow = true, UseShellExecute = false });
     }
 
-    /// <summary>
-    /// Never attempts a blind empty-password call when Setup Password is set (3 failures lock WMI until reboot).
-    /// Returns null if the user cancelled the prompt; returns "" when no password is required.
-    /// </summary>
     private async Task<string?> EnsureBiosPasswordAsync()
     {
         if (!_setupPasswordRequired) return string.Empty;
@@ -403,19 +626,6 @@ public sealed partial class MainWindow : Window
 
         _biosPassword = box.Password;
         return _biosPassword;
-    }
-
-    private void HandleBiosWriteError(string setting, uint rc)
-    {
-        if (rc == 6)
-        {
-            _biosPassword = null;
-            ShowError("固件拒绝写入", $"「{setting}」写入失败（返回码 6）：密码错误或已触发 3 次失败锁定，请核对密码或在重启后再试。");
-        }
-        else
-        {
-            ShowError("固件拒绝写入", $"「{setting}」写入失败，返回码 {rc}。");
-        }
     }
 
     private void OnDocsClicked(object sender, RoutedEventArgs e)

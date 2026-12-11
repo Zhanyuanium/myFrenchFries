@@ -5,226 +5,231 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="myFF">
 
+    <!-- Frameless modern split workbench: no separate top title bar row -->
     <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="234" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
-        <!-- Unified Mica title bar -->
-        <Grid x:Name="AppTitleBar" Grid.Row="0" Height="40" Padding="14,0,0,0">
-            <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-                <Viewbox Width="16" Height="16">
-                    <Canvas Width="24" Height="24">
-                        <Path Fill="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                              Data="M3 10h2v4H3zM7 6h2v12H7zM11 6h2v12h-2zM15 10h2v4h-2z">
-                            <Path.RenderTransform>
-                                <SkewTransform AngleX="-19" CenterX="0" CenterY="0" />
-                            </Path.RenderTransform>
-                        </Path>
-                    </Canvas>
-                </Viewbox>
-                <TextBlock Text="myFF" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <!-- Transparent top drag strip across both panes (leaves right 138px for system caption buttons) -->
+        <Grid x:Name="DragRegion" Grid.ColumnSpan="2" Height="36" VerticalAlignment="Top" Margin="0,0,138,0"
+              Background="Transparent" Canvas.ZIndex="0" />
+
+        <!-- Left hardware sidebar (extends flush to top edge) -->
+        <Border Grid.Column="0"
+                Background="{ThemeResource LayerFillColorAltBrush}"
+                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                BorderThickness="0,0,1,0"
+                Padding="16,14,16,14">
+            <Grid RowSpacing="12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Brand header with 17° aligned frybox logo -->
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,0,2">
+                    <Viewbox Width="22" Height="22">
+                        <Canvas Width="100" Height="100">
+                            <Canvas.RenderTransform>
+                                <TransformGroup>
+                                    <SkewTransform AngleX="-17" />
+                                    <TranslateTransform X="15.3" Y="0" />
+                                </TransformGroup>
+                            </Canvas.RenderTransform>
+                            <Polygon Points="24,52 79,50 72,91 31,91" Fill="#4A0714" />
+                            <Rectangle Canvas.Left="31.3" Canvas.Top="8"  Width="5.2" Height="55" Fill="#FBBF24" />
+                            <Rectangle Canvas.Left="42.0" Canvas.Top="34" Width="5.2" Height="29" Fill="#FBBF24" />
+                            <Rectangle Canvas.Left="52.7" Canvas.Top="34" Width="5.2" Height="44" Fill="#F59E0B" />
+                            <Rectangle Canvas.Left="63.4" Canvas.Top="34" Width="5.2" Height="29" Fill="#F59E0B" />
+                            <Polygon Points="21.5,54.5 81,52.5 72,92 30.5,92" Fill="#E11D48" />
+                            <Polygon Points="51.2,53.5 81,52.5 72,92 50,92" Fill="#9F1239" />
+                        </Canvas>
+                    </Viewbox>
+                    <TextBlock Text="myFF" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock x:Name="VersionText" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="2,1,0,0" />
+                </StackPanel>
+
+                <!-- Device identity -->
+                <StackPanel Grid.Row="1" Spacing="2">
+                    <TextBlock x:Name="DeviceBrand" Text="HP" Style="{StaticResource Muted}" FontWeight="SemiBold" />
+                    <TextBlock x:Name="DeviceName" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" LineHeight="20" />
+                </StackPanel>
+
+                <!-- Battery health card -->
+                <Border Grid.Row="2" Style="{StaticResource Card}" Padding="12,11">
+                    <StackPanel Spacing="6">
+                        <Grid>
+                            <TextBlock x:Name="BatteryPercent" FontSize="24" FontWeight="Bold" VerticalAlignment="Bottom" />
+                            <TextBlock x:Name="BatteryState" Style="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,0,3" />
+                        </Grid>
+                        <ProgressBar x:Name="BatteryHealthBar" Minimum="0" Maximum="100" Value="0" Height="5" />
+                        <TextBlock x:Name="BatteryCapacity" Style="{StaticResource Muted}" />
+                        <TextBlock x:Name="BatteryCycles" Style="{StaticResource Muted}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Bottom hardware KV specs -->
+                <StackPanel Grid.Row="4" Spacing="6" Padding="0,10,0,0"
+                            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="处理器" Style="{StaticResource Muted}" />
+                        <TextBlock x:Name="SpecCpu" Grid.Column="1" Style="{StaticResource KvValue}" />
+                    </Grid>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="内存" Style="{StaticResource Muted}" />
+                        <TextBlock x:Name="SpecRam" Grid.Column="1" Style="{StaticResource KvValue}" />
+                    </Grid>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="BIOS" Style="{StaticResource Muted}" />
+                        <TextBlock x:Name="SpecBios" Grid.Column="1" Style="{StaticResource KvValue}" />
+                    </Grid>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="序列号" Style="{StaticResource Muted}" />
+                        <TextBlock x:Name="SpecSerial" Grid.Column="1" Style="{StaticResource KvValue}" />
+                    </Grid>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Right control workspace -->
+        <Grid Grid.Column="1" Padding="18,8,18,14" RowSpacing="10">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Top tabs, leaving space on the right for floating window caption buttons -->
+            <SelectorBar x:Name="NavBar" Grid.Row="0" SelectionChanged="OnNavChanged" Margin="-8,0,132,0">
+                <SelectorBarItem x:Name="NavControl" Text="硬件控制" Tag="ctrl" IsSelected="True" />
+                <SelectorBarItem x:Name="NavSystem" Text="固件与系统" Tag="sys" />
+            </SelectorBar>
+
+            <StackPanel Grid.Row="1" Spacing="6">
+                <InfoBar x:Name="BrokerBar" Severity="Warning" IsOpen="False" IsClosable="False"
+                         Title="后台服务未连接" Message="需要启动提权后台服务后才能读取与切换性能模式。" />
+                <InfoBar x:Name="RebootBar" Severity="Informational" IsOpen="False" IsClosable="True"
+                         Title="已写入 BIOS" Message="固件设置已保存，重启电脑后生效。">
+                    <InfoBar.ActionButton>
+                        <Button Content="立即重启" Click="OnRebootClicked" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+                <InfoBar x:Name="ErrorBar" Severity="Error" IsOpen="False" IsClosable="True" />
             </StackPanel>
-        </Grid>
 
-        <!-- Plan C: Split Hardware Workbench -->
-        <Grid Grid.Row="1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="232" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
+            <!-- Tab 1: Hardware Control (zero scroll) -->
+            <StackPanel x:Name="ControlPane" Grid.Row="2" Spacing="14" Margin="0,4,0,0">
+                <StackPanel Spacing="8">
+                    <Grid>
+                        <TextBlock Text="性能模式" Style="{StaticResource SectionLabel}" />
+                        <TextBlock x:Name="UnsupportedModesText" Style="{StaticResource Muted}" HorizontalAlignment="Right" />
+                    </Grid>
+                    <Grid x:Name="ModeGrid" ColumnSpacing="8" RowSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                    </Grid>
+                </StackPanel>
 
-            <!-- Left hardware sidebar -->
-            <Border Grid.Column="0"
-                    Background="{ThemeResource LayerFillColorAltBrush}"
-                    BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
-                    BorderThickness="0,0,1,0"
-                    Padding="16,14,16,14">
-                <Grid RowSpacing="12">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+                <StackPanel Spacing="8">
+                    <TextBlock Text="触控板" Style="{StaticResource SectionLabel}" />
+                    <Border Style="{StaticResource Card}">
+                        <Grid ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
 
-                    <!-- Device identity -->
-                    <StackPanel Grid.Row="0" Spacing="2">
-                        <TextBlock x:Name="DeviceBrand" Text="HP" Style="{StaticResource Muted}" FontWeight="SemiBold" />
-                        <TextBlock x:Name="DeviceName" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" LineHeight="20" />
-                    </StackPanel>
+                            <Border Grid.Column="0" Width="46" Height="32" CornerRadius="5"
+                                    BorderBrush="{ThemeResource ControlStrongStrokeColorDefaultBrush}" BorderThickness="1.5"
+                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}" VerticalAlignment="Center">
+                                <Grid Margin="3">
+                                    <Border x:Name="TpEdgeLeft" Width="3" CornerRadius="1.5" HorizontalAlignment="Left"
+                                            Background="{ThemeResource ControlStrongFillColorDefaultBrush}" />
+                                    <Border x:Name="TpEdgeRight" Width="3" CornerRadius="1.5" HorizontalAlignment="Right"
+                                            Background="{ThemeResource ControlStrongFillColorDefaultBrush}" />
+                                </Grid>
+                            </Border>
 
-                    <!-- Battery health card -->
-                    <Border Grid.Row="1" Style="{StaticResource Card}" Padding="12,11">
-                        <StackPanel Spacing="6">
-                            <Grid>
-                                <TextBlock x:Name="BatteryPercent" FontSize="24" FontWeight="Bold" VerticalAlignment="Bottom" />
-                                <TextBlock x:Name="BatteryState" Style="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,0,3" />
-                            </Grid>
-                            <ProgressBar x:Name="BatteryHealthBar" Minimum="0" Maximum="100" Value="0" Height="5" />
-                            <TextBlock x:Name="BatteryCapacity" Style="{StaticResource Muted}" />
-                            <TextBlock x:Name="BatteryCycles" Style="{StaticResource Muted}" />
-                        </StackPanel>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="边缘手势" Style="{StaticResource CardTitle}" />
+                                <TextBlock Text="单指从触控板左右边缘滑动调节亮度与音量" Style="{StaticResource CardDescription}" />
+                            </StackPanel>
+
+                            <ToggleSwitch x:Name="TouchpadGestureSwitch" Grid.Column="2" OnContent="" OffContent=""
+                                          MinWidth="0" IsEnabled="False" Toggled="OnTouchpadGestureToggled" />
+                        </Grid>
                     </Border>
+                </StackPanel>
+            </StackPanel>
 
-                    <!-- Bottom hardware KV specs -->
-                    <StackPanel Grid.Row="3" Spacing="6" Padding="0,10,0,0"
-                                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <TextBlock Text="处理器" Style="{StaticResource Muted}" />
-                            <TextBlock x:Name="SpecCpu" Grid.Column="1" Style="{StaticResource KvValue}" />
-                        </Grid>
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <TextBlock Text="内存" Style="{StaticResource Muted}" />
-                            <TextBlock x:Name="SpecRam" Grid.Column="1" Style="{StaticResource KvValue}" />
-                        </Grid>
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <TextBlock Text="BIOS" Style="{StaticResource Muted}" />
-                            <TextBlock x:Name="SpecBios" Grid.Column="1" Style="{StaticResource KvValue}" />
-                        </Grid>
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <TextBlock Text="序列号" Style="{StaticResource Muted}" />
-                            <TextBlock x:Name="SpecSerial" Grid.Column="1" Style="{StaticResource KvValue}" />
-                        </Grid>
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <!-- Right control workspace -->
-            <Grid Grid.Column="1" Padding="18,10,18,16" RowSpacing="12">
+            <!-- Tab 2: Firmware & System (full NVRAM categories + Windows Hello lock) -->
+            <Grid x:Name="SystemPane" Grid.Row="2" Visibility="Collapsed" RowSpacing="8">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <SelectorBar x:Name="NavBar" Grid.Row="0" SelectionChanged="OnNavChanged" Margin="-8,0,0,0">
-                    <SelectorBarItem x:Name="NavControl" Text="硬件控制" Tag="ctrl" IsSelected="True" />
-                    <SelectorBarItem x:Name="NavSystem" Text="固件与系统" Tag="sys" />
-                </SelectorBar>
+                <!-- Startup switch -->
+                <Border Grid.Row="0" Style="{StaticResource Card}" Padding="14,10">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="开机时启动" Style="{StaticResource CardTitle}" />
+                            <TextBlock Text="登录时自动启动后台服务" Style="{StaticResource CardDescription}" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="StartupSwitch" Grid.Column="1" OnContent="" OffContent=""
+                                      MinWidth="0" IsEnabled="False" Toggled="OnStartupToggled" />
+                    </Grid>
+                </Border>
 
-                <StackPanel Grid.Row="1" Spacing="6">
-                    <InfoBar x:Name="BrokerBar" Severity="Warning" IsOpen="False" IsClosable="False"
-                             Title="后台服务未连接" Message="需要启动提权后台服务后才能读取与切换性能模式。" />
-                    <InfoBar x:Name="RebootBar" Severity="Informational" IsOpen="False" IsClosable="True"
-                             Title="已写入 BIOS" Message="固件设置已保存，重启电脑后生效。">
-                        <InfoBar.ActionButton>
-                            <Button Content="立即重启" Click="OnRebootClicked" />
-                        </InfoBar.ActionButton>
-                    </InfoBar>
-                    <InfoBar x:Name="ErrorBar" Severity="Error" IsOpen="False" IsClosable="True" />
-                </StackPanel>
-
-                <!-- Tab 1: Hardware Control -->
-                <StackPanel x:Name="ControlPane" Grid.Row="2" Spacing="14">
-                    <StackPanel Spacing="8">
-                        <Grid>
-                            <TextBlock Text="性能模式" Style="{StaticResource SectionLabel}" />
-                            <TextBlock x:Name="UnsupportedModesText" Style="{StaticResource Muted}" HorizontalAlignment="Right" />
-                        </Grid>
-                        <Grid x:Name="ModeGrid" ColumnSpacing="8" RowSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                        </Grid>
-                    </StackPanel>
-
-                    <StackPanel Spacing="8">
-                        <TextBlock Text="触控板" Style="{StaticResource SectionLabel}" />
-                        <Border Style="{StaticResource Card}">
-                            <Grid ColumnSpacing="14">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-
-                                <!-- Minimal touchpad edge illustration -->
-                                <Border Grid.Column="0" Width="46" Height="32" CornerRadius="5"
-                                        BorderBrush="{ThemeResource ControlStrongStrokeColorDefaultBrush}" BorderThickness="1.5"
-                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}" VerticalAlignment="Center">
-                                    <Grid Margin="3">
-                                        <Border x:Name="TpEdgeLeft" Width="3" CornerRadius="1.5" HorizontalAlignment="Left"
-                                                Background="{ThemeResource ControlStrongFillColorDefaultBrush}" />
-                                        <Border x:Name="TpEdgeRight" Width="3" CornerRadius="1.5" HorizontalAlignment="Right"
-                                                Background="{ThemeResource ControlStrongFillColorDefaultBrush}" />
-                                    </Grid>
-                                </Border>
-
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="边缘手势" Style="{StaticResource CardTitle}" />
-                                    <TextBlock Text="单指从触控板左右边缘滑动调节亮度与音量" Style="{StaticResource CardDescription}" />
-                                </StackPanel>
-
-                                <ToggleSwitch x:Name="TouchpadGestureSwitch" Grid.Column="2" OnContent="" OffContent=""
-                                              MinWidth="0" IsEnabled="False" Toggled="OnTouchpadGestureToggled" />
-                            </Grid>
-                        </Border>
-                    </StackPanel>
-                </StackPanel>
-
-                <!-- Tab 2: Firmware & System -->
-                <Grid x:Name="SystemPane" Grid.Row="2" Visibility="Collapsed">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <StackPanel Grid.Row="0" Spacing="8">
-                        <Border Style="{StaticResource Card}">
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="开机时启动" Style="{StaticResource CardTitle}" />
-                                    <TextBlock Text="登录时自动启动后台服务" Style="{StaticResource CardDescription}" />
-                                </StackPanel>
-                                <ToggleSwitch x:Name="StartupSwitch" Grid.Column="1" OnContent="" OffContent=""
-                                              MinWidth="0" IsEnabled="False" Toggled="OnStartupToggled" />
-                            </Grid>
-                        </Border>
-
-                        <Border Style="{StaticResource Card}">
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="风扇常转" Style="{StaticResource CardTitle}" />
-                                    <TextBlock Text="关闭时按温度自动控制，更改需重启生效" Style="{StaticResource CardDescription}" />
-                                </StackPanel>
-                                <ToggleSwitch x:Name="FanAlwaysOnSwitch" Grid.Column="1" OnContent="" OffContent=""
-                                              MinWidth="0" IsEnabled="False" Toggled="OnFanAlwaysOnToggled" />
-                            </Grid>
-                        </Border>
-
-                        <Border Style="{StaticResource Card}">
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="键盘背光超时" Style="{StaticResource CardTitle}" />
-                                    <TextBlock Text="无操作后自动熄灭背光，更改需重启生效" Style="{StaticResource CardDescription}" />
-                                </StackPanel>
-                                <ComboBox x:Name="BacklightTimeoutBox" Grid.Column="1" MinWidth="104" PlaceholderText="—"
-                                          IsEnabled="False" SelectionChanged="OnBacklightTimeoutChanged" />
-                            </Grid>
-                        </Border>
-                    </StackPanel>
-
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="14">
-                        <TextBlock x:Name="VersionText" Style="{StaticResource Muted}" VerticalAlignment="Center" />
-                        <HyperlinkButton Content="BIOS 协议文档" Padding="0" FontSize="11.5" Click="OnDocsClicked" />
-                    </StackPanel>
+                <!-- NVRAM search + Windows Hello unlock bar -->
+                <Grid Grid.Row="1" ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="BiosSearchBox" Grid.Column="0" PlaceholderText="筛选 BIOS 设置（共 0 项）"
+                             TextChanged="OnBiosSearchChanged" />
+                    <Button x:Name="HelloUnlockBtn" Grid.Column="1" Click="OnHelloUnlockClicked"
+                            ToolTipService.ToolTip="高危与不可逆 BIOS 项默认只读，通过 Windows Hello 验证后解锁">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon x:Name="HelloIcon" Glyph="&#xE72E;" FontSize="13" />
+                            <TextBlock x:Name="HelloText" Text="解锁高危项" FontSize="12.5" />
+                        </StackPanel>
+                    </Button>
                 </Grid>
+
+                <!-- Categorized NVRAM list -->
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="BiosCategoriesPanel" Spacing="8" Padding="0,0,6,4">
+                        <ProgressRing x:Name="BiosLoadingRing" IsActive="False" Width="24" Height="24" Margin="0,24,0,0" Visibility="Collapsed" />
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Footer -->
+                <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="14">
+                    <TextBlock x:Name="BiosStatsText" Style="{StaticResource Muted}" VerticalAlignment="Center" />
+                    <HyperlinkButton Content="BIOS 协议文档" Padding="0" FontSize="11.5" Click="OnDocsClicked" />
+                </StackPanel>
             </Grid>
         </Grid>
     </Grid>

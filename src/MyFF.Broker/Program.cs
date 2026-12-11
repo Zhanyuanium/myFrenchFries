@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using System.Text;
 using MyFF.Core;
@@ -13,21 +14,46 @@ internal static class Program
         CoInitializeEx(0, 0);
         CoInitializeSecurity(0, -1, 0, 0, 0, 3, 0, 0, 0);
 
-        byte[] hdr = new byte[2], rep = new byte[BrokerReply.ReplyBytes];
+        byte[] hdr = new byte[2], rep = new byte[BrokerReply.ReplyBytes], lenBuf = new byte[4];
         while (true)
         {
             try
             {
                 using var pipe = NativeBrokerHost.CreatePipe(BrokerReply.PipeName);
                 pipe.WaitForConnection();
-                if (ReadExact(pipe, hdr))
+                if (!ReadExact(pipe, hdr)) continue;
+
+                var op = (BrokerOp)hdr[0];
+                if (op == BrokerOp.GetAllBios)
                 {
-                    var op = (BrokerOp)hdr[0];
-                    var pw = op is BrokerOp.SetFanAlwaysOn or BrokerOp.SetBacklightTimeout ? ReadPassword(pipe) : string.Empty;
-                    Dispatch(op, hdr[1], pw).WriteTo(rep);
+                    var host = _host ??= NativeBrokerHost.TryCreate();
+                    var payload = host is not null ? BiosEntry.SerializeList(host.ReadAllBiosSettings()) : [];
+                    BinaryPrimitives.WriteInt32LittleEndian(lenBuf, payload.Length);
+                    pipe.Write(lenBuf);
+                    if (payload.Length > 0) pipe.Write(payload);
+                    pipe.Flush();
+                    continue;
+                }
+
+                if (op == BrokerOp.SetBiosByName)
+                {
+                    var name = ReadLenStr(pipe, 512);
+                    var val = ReadLenStr(pipe, 512);
+                    var pw = ReadPassword(pipe);
+                    var host = _host ??= NativeBrokerHost.TryCreate();
+                    BrokerReply r = host is not null && !string.IsNullOrEmpty(name)
+                        ? SetAny(host, name, val, pw)
+                        : BrokerReply.Fail(5);
+                    r.WriteTo(rep);
                     pipe.Write(rep);
                     pipe.Flush();
+                    continue;
                 }
+
+                var password = op is BrokerOp.SetFanAlwaysOn or BrokerOp.SetBacklightTimeout ? ReadPassword(pipe) : string.Empty;
+                Dispatch(op, hdr[1], password).WriteTo(rep);
+                pipe.Write(rep);
+                pipe.Flush();
             }
             catch
             {
@@ -77,6 +103,22 @@ internal static class Program
     {
         var (ok, rc) = h.SetBiosSetting("Keyboard Backlight Timeout", BrokerReply.BacklightTimeouts[index].FirmwareValue, password);
         return new(ok, rc, null, 0, null, null, BrokerFlags.None, ok ? index : null);
+    }
+
+    private static BrokerReply SetAny(NativeBrokerHost h, string name, string value, string password)
+    {
+        var (ok, rc) = h.SetBiosSetting(name, value, password);
+        return new(ok, rc, null, 0, null, null);
+    }
+
+    private static string ReadLenStr(Stream s, int max)
+    {
+        byte[] lb = new byte[2];
+        if (!ReadExact(s, lb)) return string.Empty;
+        int len = BinaryPrimitives.ReadUInt16LittleEndian(lb);
+        if (len <= 0 || len > max) return string.Empty;
+        var buf = new byte[len];
+        return ReadExact(s, buf) ? Encoding.UTF8.GetString(buf) : string.Empty;
     }
 
     private static string ReadPassword(Stream s)

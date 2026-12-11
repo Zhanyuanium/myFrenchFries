@@ -90,6 +90,82 @@ internal sealed unsafe class NativeBrokerHost : IDisposable
         return (fan, blIdx, _flags);
     }
 
+    public List<BiosEntry> ReadAllBiosSettings()
+    {
+        var list = new List<BiosEntry>(180);
+        if (_hpBios is null) return list;
+
+        var bl = SysAllocString("WQL");
+        var bq = SysAllocString("SELECT * FROM HP_BIOSSetting");
+        void* en = null;
+        try
+        {
+            if (((delegate* unmanaged[Stdcall]<void*, IntPtr, IntPtr, int, void*, void**, int>)VT(_hpBios)[20])(_hpBios, bl, bq, 0x30, null, &en) < 0 || en is null)
+                return list;
+
+            var fnNext = (delegate* unmanaged[Stdcall]<void*, int, uint, void**, uint*, int>)VT(en)[4];
+            while (true)
+            {
+                void* obj = null;
+                uint ret = 0;
+                int hr = fnNext(en, -1, 1, &obj, &ret);
+                if (hr < 0 || ret == 0 || obj is null) break;
+                try
+                {
+                    var name = GetStr(obj, "Name");
+                    if (string.IsNullOrWhiteSpace(name)) continue;
+
+                    var path = GetStr(obj, "Path") ?? string.Empty;
+                    var rawVal = GetStr(obj, "Value") ?? string.Empty;
+                    var cur = GetStr(obj, "CurrentValue");
+
+                    string[] options = [];
+                    if (rawVal.Contains(','))
+                    {
+                        var parts = rawVal.Split(',', StringSplitOptions.RemoveEmptyEntries);
+                        options = new string[parts.Length];
+                        for (int i = 0; i < parts.Length; i++)
+                        {
+                            var p = parts[i];
+                            if (p.StartsWith('*'))
+                            {
+                                p = p[1..];
+                                if (string.IsNullOrEmpty(cur)) cur = p;
+                            }
+                            options[i] = p;
+                        }
+                    }
+
+                    cur ??= rawVal;
+                    var flags = BiosEntryFlags.None;
+                    if (GetUInt(obj, "IsReadOnly", 0) != 0) flags |= BiosEntryFlags.ReadOnly;
+                    if (GetUInt(obj, "RequiresPhysicalPresence", 0) != 0) flags |= BiosEntryFlags.RequiresPhysicalPresence;
+                    if (GetUInt(obj, "SecurityLevel", 0) != 0) flags |= BiosEntryFlags.HighSecurity;
+                    if (GetUInt(obj, "DisplayInUI", 1) == 0) flags |= BiosEntryFlags.HiddenInUi;
+
+                    list.Add(new BiosEntry(name, path, cur, options, flags));
+                }
+                finally { Rel(obj); }
+            }
+        }
+        finally { Rel(en); SysFreeString(bq); SysFreeString(bl); }
+        return list;
+    }
+
+    private static string? GetStr(void* obj, string prop)
+    {
+        var v = Get(obj, prop);
+        try { return v.Vt == 8 && v.P != IntPtr.Zero ? Marshal.PtrToStringBSTR(v.P) : null; }
+        finally { VariantClear(&v); }
+    }
+
+    private static uint GetUInt(void* obj, string prop, uint fallback)
+    {
+        var v = Get(obj, prop);
+        try { return v.Vt is 3 or 19 or 17 or 2 or 18 ? v.U : v.Vt == 11 ? (v.S != 0 ? 1u : 0u) : fallback; }
+        finally { VariantClear(&v); }
+    }
+
     /// <summary>
     /// Single-shot HPBIOS_BIOSSettingInterface.SetBIOSSetting call. Never retries on error
     /// (3 failed password attempts lock WMI auth until power cycle).

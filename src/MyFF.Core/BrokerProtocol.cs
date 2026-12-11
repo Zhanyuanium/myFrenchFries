@@ -11,6 +11,8 @@ public enum BrokerOp : byte
     SetStartup = 3,
     SetFanAlwaysOn = 4,
     SetBacklightTimeout = 5,
+    GetAllBios = 6,
+    SetBiosByName = 7,
 }
 
 [Flags]
@@ -20,6 +22,101 @@ public enum BrokerFlags : byte
     SetupPasswordSet = 1 << 0,
     FanWritable = 1 << 1,
     BacklightWritable = 1 << 2,
+}
+
+[Flags]
+public enum BiosEntryFlags : byte
+{
+    None = 0,
+    ReadOnly = 1 << 0,
+    RequiresPhysicalPresence = 1 << 1,
+    HighSecurity = 1 << 2,
+    HiddenInUi = 1 << 3,
+}
+
+public sealed record BiosEntry(
+    string Name,
+    string Path,
+    string CurrentValue,
+    string[] PossibleValues,
+    BiosEntryFlags Flags)
+{
+    private static readonly string[] DangerKeywords =
+    [
+        "Clear", "Reset", "Permanent", "Manufacturing", "Secure Boot", "TPM",
+        "Sure Start", "SureStart", "Password", "Rollback", "Policy", "Absolute",
+        "Lock", "Boot Order", "Factory", "Custom Defaults", "Restrict", "OOBE",
+        "PanelROM", "PIN Load", "Minimum BIOS", "Credential", "System Management",
+        "Intrusion", "Administrator", "Authentication", "Pre-boot", "Update",
+        "Recovery", "Provision", "Firmware", "Encryption", "DriveLock"
+    ];
+
+    public bool IsReadOnly => (Flags & BiosEntryFlags.ReadOnly) != 0;
+    public bool RequiresPhysicalPresence => (Flags & BiosEntryFlags.RequiresPhysicalPresence) != 0;
+    public bool IsHighSecurity => (Flags & BiosEntryFlags.HighSecurity) != 0;
+    public bool IsHiddenInUi => (Flags & BiosEntryFlags.HiddenInUi) != 0;
+    public bool IsDangerous => RequiresPhysicalPresence || IsHighSecurity || IsHiddenInUi || MatchesDanger(Name);
+
+    public bool IsBooleanToggle =>
+        PossibleValues.Length == 2 &&
+        PossibleValues.Any(v => v.Equals("Enable", StringComparison.OrdinalIgnoreCase) || v.Equals("Enabled", StringComparison.OrdinalIgnoreCase)) &&
+        PossibleValues.Any(v => v.Equals("Disable", StringComparison.OrdinalIgnoreCase) || v.Equals("Disabled", StringComparison.OrdinalIgnoreCase));
+
+    private static bool MatchesDanger(string name)
+    {
+        foreach (var kw in DangerKeywords)
+            if (name.Contains(kw, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    public static byte[] SerializeList(IReadOnlyList<BiosEntry> items)
+    {
+        using var ms = new MemoryStream(Math.Max(256, items.Count * 96));
+        using var bw = new BinaryWriter(ms, Encoding.UTF8, leaveOpen: true);
+        bw.Write((ushort)Math.Min(items.Count, ushort.MaxValue));
+        foreach (var it in items)
+        {
+            bw.Write((byte)it.Flags);
+            WriteStr(bw, it.Name);
+            WriteStr(bw, it.Path);
+            WriteStr(bw, it.CurrentValue);
+            WriteStr(bw, string.Join('|', it.PossibleValues));
+        }
+        return ms.ToArray();
+    }
+
+    public static List<BiosEntry> DeserializeList(byte[] data)
+    {
+        var list = new List<BiosEntry>();
+        if (data.Length < 2) return list;
+        using var ms = new MemoryStream(data, writable: false);
+        using var br = new BinaryReader(ms, Encoding.UTF8, leaveOpen: true);
+        int count = br.ReadUInt16();
+        for (int i = 0; i < count && ms.Position < ms.Length; i++)
+        {
+            var flags = (BiosEntryFlags)br.ReadByte();
+            var name = ReadStr(br);
+            var path = ReadStr(br);
+            var cur = ReadStr(br);
+            var rawPos = ReadStr(br);
+            var pos = string.IsNullOrEmpty(rawPos) ? [] : rawPos.Split('|', StringSplitOptions.RemoveEmptyEntries);
+            list.Add(new BiosEntry(name, path, cur, pos, flags));
+        }
+        return list;
+    }
+
+    private static void WriteStr(BinaryWriter bw, string s)
+    {
+        var bytes = string.IsNullOrEmpty(s) ? [] : Encoding.UTF8.GetBytes(s);
+        bw.Write((ushort)Math.Min(bytes.Length, ushort.MaxValue));
+        if (bytes.Length > 0) bw.Write(bytes, 0, Math.Min(bytes.Length, ushort.MaxValue));
+    }
+
+    private static string ReadStr(BinaryReader br)
+    {
+        int len = br.ReadUInt16();
+        return len == 0 ? string.Empty : Encoding.UTF8.GetString(br.ReadBytes(len));
+    }
 }
 
 /// <summary>
@@ -102,6 +199,64 @@ public static class BrokerClient
     public static BrokerReply SetStartup(bool enabled) => Call(BrokerOp.SetStartup, enabled ? (byte)1 : (byte)0);
     public static BrokerReply SetFanAlwaysOn(bool enabled, string? password) => Call(BrokerOp.SetFanAlwaysOn, enabled ? (byte)1 : (byte)0, password);
     public static BrokerReply SetBacklightTimeout(byte index, string? password) => Call(BrokerOp.SetBacklightTimeout, index, password);
+
+    public static List<BiosEntry> GetAllBiosSettings()
+    {
+        try
+        {
+            using var pipe = new NamedPipeClientStream(".", BrokerReply.PipeName, PipeDirection.InOut, PipeOptions.None);
+            pipe.Connect(3000);
+            Span<byte> req = [(byte)BrokerOp.GetAllBios, 0];
+            pipe.Write(req);
+            pipe.Flush();
+
+            Span<byte> lenBuf = stackalloc byte[4];
+            pipe.ReadExactly(lenBuf);
+            int len = BinaryPrimitives.ReadInt32LittleEndian(lenBuf);
+            if (len <= 0 || len > 1 << 20) return [];
+
+            var payload = new byte[len];
+            pipe.ReadExactly(payload);
+            return BiosEntry.DeserializeList(payload);
+        }
+        catch { return []; }
+    }
+
+    public static BrokerReply SetBiosByName(string name, string value, string? password)
+    {
+        try
+        {
+            var nBytes = Encoding.UTF8.GetBytes(name);
+            var vBytes = Encoding.UTF8.GetBytes(value);
+            var pwBytes = string.IsNullOrEmpty(password) ? [] : Encoding.UTF8.GetBytes(password);
+            if (nBytes.Length > 512 || vBytes.Length > 512 || pwBytes.Length > BrokerReply.MaxPasswordBytes)
+                return BrokerReply.Fail(5);
+
+            using var pipe = new NamedPipeClientStream(".", BrokerReply.PipeName, PipeDirection.InOut, PipeOptions.None);
+            pipe.Connect(3000);
+
+            var req = new byte[2 + 2 + nBytes.Length + 2 + vBytes.Length + 1 + pwBytes.Length];
+            int pos = 0;
+            req[pos++] = (byte)BrokerOp.SetBiosByName;
+            req[pos++] = 0;
+            BinaryPrimitives.WriteUInt16LittleEndian(req.AsSpan(pos, 2), (ushort)nBytes.Length); pos += 2;
+            nBytes.CopyTo(req, pos); pos += nBytes.Length;
+            BinaryPrimitives.WriteUInt16LittleEndian(req.AsSpan(pos, 2), (ushort)vBytes.Length); pos += 2;
+            vBytes.CopyTo(req, pos); pos += vBytes.Length;
+            req[pos++] = (byte)pwBytes.Length;
+            pwBytes.CopyTo(req, pos);
+
+            pipe.Write(req);
+            pipe.Flush();
+            Array.Clear(req);
+            Array.Clear(pwBytes);
+
+            Span<byte> rep = stackalloc byte[BrokerReply.ReplyBytes];
+            pipe.ReadExactly(rep);
+            return BrokerReply.ReadFrom(rep);
+        }
+        catch { return BrokerReply.Fail(); }
+    }
 
     private static BrokerReply Call(BrokerOp op, byte arg, string? password = null)
     {
